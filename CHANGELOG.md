@@ -1,6 +1,6 @@
 ## 2.3.1 — 22 December 2026
 
-versionCode 22 / versionName 2.3.1. `update.json` stays `enabled: false` until a signed APK is published.
+versionCode 22 / versionName 2.3.1. Published as GitHub release `v2.3.1`; `update.json` points to that signed APK.
 
 ### Fixed
 - **D-pad was trapped while the picture was zoomed.** Arrows pan the zoomed picture only when no control is on screen; with controls visible they move focus again. A leftover pan no longer shifts the picture at 1x, and a D-pad pan can no longer be saved under the previously opened title.

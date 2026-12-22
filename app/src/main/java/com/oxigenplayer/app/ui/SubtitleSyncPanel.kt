@@ -68,9 +68,10 @@ fun SubtitleSyncPanel(
     // Opening lands on the fine step, the control used most. A phase change removes the button
     // that had focus, so focus is handed to the first action of the new phase instead of being
     // dropped to wherever the focus system falls back.
-    LaunchedEffect(Unit) { runCatching { fineFocus.requestFocus() } }
+    // The same goes for the way back: after Apply or Cancel focus used to land on the top bar.
     LaunchedEffect(autoSyncState.phase) {
-        if (autoSyncState.phase != AutoSyncPhase.IDLE) runCatching { phaseFocus.requestFocus() }
+        val target = if (autoSyncState.phase == AutoSyncPhase.IDLE) fineFocus else phaseFocus
+        runCatching { target.requestFocus() }
     }
 
     Column(

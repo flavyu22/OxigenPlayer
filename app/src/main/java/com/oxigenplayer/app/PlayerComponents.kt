@@ -63,6 +63,7 @@ fun PlayerControlButton(
     isSelected: Boolean = false,
     selectedColor: Color = Color.Unspecified,
     slotWidth: Dp = TOP_BAR_BUTTON_WIDTH,
+    enabled: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -91,16 +92,22 @@ fun PlayerControlButton(
                 .tvFocusable(
                     focusRequester    = focusRequester,
                     isCircle          = true,
+                    scaleAmount       = 1.05f,
                     isSelected        = isSelected,
                     interactionSource = interaction,
                     onClick           = onClick,
+                    enabled           = enabled,
                 ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 icon,
                 label,
-                tint = if (focused) Color.Black else Color.White,
+                tint = when {
+                    !enabled -> Color.White.copy(alpha = 0.35f)
+                    focused -> Color.Black
+                    else -> Color.White
+                },
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -122,7 +129,7 @@ fun PlayerControlButton(
 }
 
 private val TOP_BAR_BUTTON_WIDTH = 52.dp
-private val TOP_BAR_BUTTON_HEIGHT = 66.dp
+private val TOP_BAR_BUTTON_HEIGHT = 60.dp
 private val TOP_BAR_ICON_SIZE = 44.dp
 private const val TOP_BAR_BUTTON_COUNT = 7
 
@@ -136,6 +143,9 @@ private val TOP_BAR_SINGLE_ROW_MIN_WIDTH = 640.dp
 internal fun compactTopBarSlotWidth(availableWidth: Dp): Dp =
     (availableWidth / TOP_BAR_BUTTON_COUNT).coerceIn(TOP_BAR_ICON_SIZE, 72.dp)
 
+/** Keeps the buttons and the focused label inside the black band of a 2.35:1 film, 65 dp high on a 960 x 540 dp screen. */
+private val TOP_BAR_TOP_PADDING = 6.dp
+
 private val TOP_BAR_TEXT_SHADOW = Shadow(color = Color.Black.copy(alpha = 0.85f), offset = Offset(0f, 2f), blurRadius = 8f)
 
 @Composable
@@ -145,6 +155,7 @@ fun PlayerTopBar(
     currentTime: String,
     appLang: String,
     isSubtitleVisible: Boolean,
+    isMediaLoaded: Boolean,
     topBarFocusRequester: FocusRequester,
     mediaButtonFocusRequester: FocusRequester,
     onToggleSubtitle: () -> Unit,
@@ -165,6 +176,8 @@ fun PlayerTopBar(
             slideOutVertically(targetOffsetY = { -it }, animationSpec = tween(100)),
         modifier = modifier
     ) {
+        // Most used first: Up from the picture lands on the first button, so what is needed during
+        // a film is zero to three presses away. With nothing loaded, focus starts on Media instead.
         val toolbar: @Composable (Dp) -> Unit = { slotWidth ->
             PlayerControlButton(
                 icon           = Icons.Default.ClosedCaption,
@@ -176,16 +189,9 @@ fun PlayerTopBar(
                 slotWidth = slotWidth,
             )
             PlayerControlButton(
-                icon           = Icons.Default.Folder,
-                label          = OxigenStrings.get(appLang, "media_label"),
-                onClick        = onShowMedia,
-                focusRequester = mediaButtonFocusRequester,
-                slotWidth = slotWidth,
-            )
-            PlayerControlButton(
-                icon    = Icons.Default.Link,
-                label   = OxigenStrings.get(appLang, "open_stream"),
-                onClick = onShowStream,
+                icon    = Icons.Default.Search,
+                label   = OxigenStrings.get(appLang, "online_search"),
+                onClick = onShowSearch,
                 focusRequester = remember { FocusRequester() },
                 slotWidth = slotWidth,
             )
@@ -202,18 +208,27 @@ fun PlayerTopBar(
                 onClick = onShowSync,
                 focusRequester = remember { FocusRequester() },
                 slotWidth = slotWidth,
+                // Without a film there is nothing to synchronise.
+                enabled = isMediaLoaded,
             )
             PlayerControlButton(
-                icon    = Icons.Default.Search,
-                label   = OxigenStrings.get(appLang, "online_search"),
-                onClick = onShowSearch,
-                focusRequester = remember { FocusRequester() },
+                icon           = Icons.Default.Folder,
+                label          = OxigenStrings.get(appLang, "media_label"),
+                onClick        = onShowMedia,
+                focusRequester = mediaButtonFocusRequester,
                 slotWidth = slotWidth,
             )
             PlayerControlButton(
                 icon    = Icons.Default.Settings,
                 label   = OxigenStrings.get(appLang, "settings_label"),
                 onClick = onShowSettings,
+                focusRequester = remember { FocusRequester() },
+                slotWidth = slotWidth,
+            )
+            PlayerControlButton(
+                icon    = Icons.Default.Link,
+                label   = OxigenStrings.get(appLang, "open_stream"),
+                onClick = onShowStream,
                 focusRequester = remember { FocusRequester() },
                 slotWidth = slotWidth,
             )
@@ -269,7 +284,7 @@ fun PlayerTopBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 40.dp, end = 40.dp, top = 24.dp),
+                        .padding(start = 40.dp, end = 40.dp, top = TOP_BAR_TOP_PADDING),
                     verticalAlignment = Alignment.Top,
                 ) {
                     title(Modifier.weight(1f).padding(top = 6.dp, end = 32.dp))
@@ -326,6 +341,7 @@ fun PlayerCenterControls(
                 }
                 .tvFocusable(
                     isCircle       = true,
+                    scaleAmount    = 1.05f,
                     focusRequester = playButtonFocus,
                     onClick        = onTogglePlay,
                     enabled        = isMediaSelected
@@ -728,8 +744,9 @@ fun UltraTimelineSlider(
                             true
                         }
                         Key.DirectionCenter, Key.Enter -> {
+                            // Commit a pending seek, then let the player handle OK as play/pause.
                             if (event.nativeKeyEvent.repeatCount == 0) currentOnValueChangeFinished()
-                            true
+                            false
                         }
                         else -> false
                     }
@@ -939,7 +956,7 @@ fun TimeText(
  * Formatează o durată în milisegunde ca mm:ss sau hh:mm:ss (ex. 04:20, 1:02:15).
  * Folosit pentru etichetele de timp ale playerului.
  */
-private fun formatTime(ms: Long): String {
+internal fun formatTime(ms: Long): String {
     val totalSeconds = ms.coerceAtLeast(0) / 1000
     val seconds = totalSeconds % 60
     val minutes = (totalSeconds / 60) % 60

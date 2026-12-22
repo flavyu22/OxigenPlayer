@@ -191,6 +191,9 @@ class TranslationManager(
     @Volatile
     private var providerConfig = initialProviderConfig.normalized()
 
+    @Volatile
+    private var lastWorkingMozhiInstance: String? = null
+
     private val automaticPolicy = AutomaticProviderPolicy(SystemClock::elapsedRealtime)
 
     var currentSource: TranslationSource
@@ -229,6 +232,18 @@ class TranslationManager(
     private val detectionVotes = mutableMapOf<String, Int>()
     private var isSourceLanguageLocked = false
     private var hasExplicitSourceLanguage = false
+    private var documentLanguageHint: String? = null
+
+    /**
+     * Starts detection again for another document and trusts [languageTag], the language that the
+     * container declares for it, until enough lines have been identified. Without this the
+     * language locked for the previous track was used for the new one: Italian lines went to the
+     * engine as English and came back mangled.
+     */
+    fun startDocument(languageTag: String?) {
+        synchronized(stateLock) { documentLanguageHint = languageTag?.let(::normalizeLanguageCode) }
+        resetAutoDetectedSourceLanguage()
+    }
 
     fun useAutomaticSourceLanguage() {
         detectionGeneration.incrementAndGet()
@@ -293,7 +308,7 @@ class TranslationManager(
 
     fun getTargetLanguage(): String = targetLanguage
 
-    fun getSourceLanguage(): String = sourceLanguage
+    fun getSourceLanguage(): String = languagePairSnapshot().source
 
     private fun resetProviderState() {
         translationCache.evictAll()
@@ -301,7 +316,8 @@ class TranslationManager(
     }
 
     private fun languagePairSnapshot(): TranslationLanguagePair = synchronized(stateLock) {
-        TranslationLanguagePair(sourceLanguage, targetLanguage)
+        val source = if (isSourceLanguageLocked) sourceLanguage else documentLanguageHint ?: sourceLanguage
+        TranslationLanguagePair(source, targetLanguage)
     }
 
     private fun readResponseText(body: ResponseBody?): String {
@@ -349,7 +365,34 @@ class TranslationManager(
                 detectionVotes[supported] = detectionVotes.getOrDefault(supported, 0) + 1
             }
             if (isSourceLanguageLocked) null
-            else chooseAndLockDetectedLanguageIfReady() ?: supported
+            // One short line is a weaker clue than the language declared by the container.
+            else chooseAndLockDetectedLanguageIfReady() ?: documentLanguageHint ?: supported
+        }
+    }
+
+    /**
+     * Locks the source language from a sample of the whole document. An explicit choice wins, and
+     * an undecided sample leaves the line-by-line detection in charge.
+     */
+    suspend fun detectDocumentLanguage(sample: String) = detectionMutex.withLock {
+        val sessionGeneration = detectionGeneration.get()
+        if (sample.isBlank() || synchronized(stateLock) { isSourceLanguageLocked }) return@withLock
+        val detected = try {
+            languageIdentifier.identifyLanguage(sample).await()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return@withLock
+        }
+        val supported = normalizeLanguageCode(detected) ?: return@withLock
+        synchronized(stateLock) {
+            if (detectionGeneration.get() != sessionGeneration || isSourceLanguageLocked) return@synchronized
+            isSourceLanguageLocked = true
+            detectionVotes.clear()
+            if (sourceLanguage != supported) {
+                sourceLanguage = supported
+                resetProviderState()
+            }
         }
     }
 
@@ -366,7 +409,7 @@ class TranslationManager(
 
         // Lock even when every sample was `und`/unsupported so detection cannot run forever.
         isSourceLanguageLocked = true
-        val selected = decision.language ?: sourceLanguage
+        val selected = decision.language ?: documentLanguageHint ?: sourceLanguage
         if (sourceLanguage != selected) {
             sourceLanguage = selected
             resetProviderState()
@@ -682,11 +725,14 @@ class TranslationManager(
         if (!config.isMozhiConfigured) throw IOException("Mozhi is not configured")
         // Community instances go down regularly. When the default public instance is in use, the
         // other known public instances are tried in turn; a custom/self-hosted URL is used alone.
+        // The last one that answered goes first, so a dead server does not delay every line.
         val instances = mozhiInstanceOrder(config.mozhiBaseUrl)
+            .sortedByDescending { it == lastWorkingMozhiInstance }
         var lastFailure: Exception? = null
         for (baseUrl in instances) {
             try {
                 return translateWithMozhiInstance(baseUrl, config.mozhiEngine, text, pair, explicit)
+                    .also { lastWorkingMozhiInstance = baseUrl }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

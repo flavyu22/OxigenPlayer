@@ -25,6 +25,9 @@
     <!-- Self-update: hands a verified APK to the system package installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Lets the app manage its own "Watch Next" cards on the Android TV home screen. -->
+    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
+
     <uses-feature
         android:name="android.software.leanback"
         android:required="false" />
@@ -65,7 +68,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTask"
+            android:launchMode="singleTop"
             android:supportsPictureInPicture="true"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|uiMode|density|fontScale|keyboardHidden|keyboard|navigation|layoutDirection|colorMode"
             android:theme="@style/Theme.OxigenPlayer.Splash">

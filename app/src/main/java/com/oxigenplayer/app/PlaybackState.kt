@@ -63,17 +63,26 @@ internal fun pictureInPictureRational(aspectRatio: Float?): Pair<Int, Int> {
 
 internal fun normalizedTimelineValue(value: Long): Long = value.takeIf { it > 0L } ?: 0L
 
-internal fun shouldForcePlaybackControlsVisible(snapshot: PlaybackSnapshot): Boolean =
+/**
+ * [singleBarOpen]: the viewer is using only the timeline or only the top bar. A paused film keeps
+ * it that way; showing everything moved focus to Play after each seek step, so the next one was lost.
+ */
+internal fun shouldForcePlaybackControlsVisible(
+    snapshot: PlaybackSnapshot,
+    singleBarOpen: Boolean = false,
+): Boolean =
     !snapshot.hasMedia ||
-        !snapshot.playWhenReady ||
+        (!snapshot.playWhenReady && !singleBarOpen) ||
         snapshot.phase == PlaybackPhase.IDLE ||
         snapshot.phase == PlaybackPhase.ENDED ||
         snapshot.phase == PlaybackPhase.ERROR
 
-internal fun shouldAcceptPlaybackSnapshot(
-    pendingMediaUri: String?,
-    snapshotMediaUri: String?,
-): Boolean = pendingMediaUri == null || snapshotMediaUri == pendingMediaUri
+/**
+ * Until a new selection is loaded, every snapshot describes the previous one. That includes a
+ * snapshot of the same address: the service may still hold that video, paused, from the last time
+ * it was open, and accepting it made the video open paused.
+ */
+internal fun shouldAcceptPlaybackSnapshot(pendingMediaUri: String?): Boolean = pendingMediaUri == null
 
 internal fun canPersistPlaybackPosition(
     pendingMediaUri: String?,

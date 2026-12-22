@@ -1,6 +1,6 @@
 # Corresponding source process for `full` builds
 
-OxigenPlayer Pro 2.3.1 is distributed under GPL-3.0-only. The `full` flavor also links
+OxigenPlayer Pro 2.4.0 is distributed under GPL-3.0-only. The `full` flavor also links
 NextLib/FFmpeg code under GPLv3. Every distributed `full` APK or AAB must be accompanied
 by the complete corresponding source for the exact combined work.
 
@@ -19,7 +19,7 @@ by the complete corresponding source for the exact combined work.
 
    ```text
    python3 scripts/package-gpl-source.py \
-     --version 2.3.1 \
+     --version 2.4.0 \
      --nextlib-source /trusted/path/nextlib-539411ccb4740251252a2cc8896c6579d0c43c3d.zip
    ```
 

@@ -55,6 +55,7 @@ import com.oxigenplayer.app.LocalMediaFile
 import com.oxigenplayer.app.LocalMediaKind
 import com.oxigenplayer.app.LocalMediaVolume
 import com.oxigenplayer.app.OxigenStrings
+import com.oxigenplayer.app.tvFocusOutline
 import com.oxigenplayer.app.tvFocusable
 import java.util.Locale
 
@@ -195,7 +196,7 @@ fun DeviceMediaPickerDialog(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.tertiary,
                         )
-                        TextButton(onClick = onRequestAccess) {
+                        TextButton(onClick = onRequestAccess, modifier = Modifier.tvFocusOutline()) {
                             Text(OxigenStrings.get(appLang, "change_media_access"))
                         }
                     }
@@ -281,7 +282,6 @@ private fun MediaSourceChip(
         modifier = Modifier.tvFocusable(
             focusRequester = focusRequester,
             isSelected = selected,
-            scaleAmount = 1.03f,
             onClick = onClick,
         ),
         shape = RoundedCornerShape(12.dp),
@@ -356,7 +356,7 @@ private fun MediaFileRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp)
-            .tvFocusable(scaleAmount = 1.01f, onClick = onClick)
+            .tvFocusable(onClick = onClick)
             .background(Color.White.copy(alpha = 0.035f))
             .height(84.dp)
             .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -412,10 +412,10 @@ private fun MediaPermissionState(
             color = Color.White,
             style = MaterialTheme.typography.bodyLarge,
         )
-        Button(onClick = onRequestAccess) {
+        Button(onClick = onRequestAccess, modifier = Modifier.tvFocusOutline()) {
             Text(OxigenStrings.get(appLang, "request_media_access"))
         }
-        TextButton(onClick = onOpenSystemPicker) {
+        TextButton(onClick = onOpenSystemPicker, modifier = Modifier.tvFocusOutline()) {
             Text(OxigenStrings.get(appLang, "system_picker"))
         }
     }
@@ -437,10 +437,10 @@ private fun MediaErrorState(
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodyLarge,
         )
-        Button(onClick = onRefresh) {
+        Button(onClick = onRefresh, modifier = Modifier.tvFocusOutline()) {
             Text(OxigenStrings.get(appLang, "refresh_media"))
         }
-        TextButton(onClick = onOpenSystemPicker) {
+        TextButton(onClick = onOpenSystemPicker, modifier = Modifier.tvFocusOutline()) {
             Text(OxigenStrings.get(appLang, "system_picker"))
         }
     }

@@ -5,7 +5,6 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
-import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 import java.util.Locale
 
@@ -62,7 +61,12 @@ object SubtitleParser {
     private val VTT_HTML_TAG by lazy { Regex("<[^>]+>") }
     private val BR_TAG by lazy { Regex("(?i)<br\\s*/?>") }
     private val NUMERIC_ENTITY by lazy { Regex("&#(x[0-9a-fA-F]+|[0-9]+);") }
-    private val ASS_TAG by lazy { Regex("\\{[^}]*}") }
+    private val ASS_TAG by lazy { Regex("\\{[^}]*\\}") }
+    /** `{\an8}` and similar ASS overrides are common in SRT files too. Plain `{text}` stays. */
+    private val INLINE_OVERRIDE by lazy { Regex("""\{\s*\\[^}]*\}""") }
+
+    /** Vector drawings carry path commands ("m 0 0 l 100 0"), not text. */
+    private val ASS_DRAWING by lazy { Regex("""\{[^}]*\\p[1-9][^}]*\}""") }
     private val ASS_NEWLINE by lazy { Regex("""\\+[Nn]""") }
     private val ASS_SPACE by lazy { Regex("""\\+[Hh]""") }
     private val TTML_BEGIN by lazy { Regex("""begin\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE) }
@@ -169,10 +173,13 @@ object SubtitleParser {
         }
 
         decodeStrictUtf8(bytes)?.takeUnless(::containsSuspiciousControls)?.let { return normalizeLegacyRomanian(it) }
-        val fallbacks = listOf("windows-1250", "windows-1252", "ISO-8859-2", "UTF-16LE", "UTF-16BE")
-        return fallbacks
+        LegacySubtitleCharset.decode(bytes)
+            ?.takeUnless(::containsSuspiciousControls)
+            ?.let { return normalizeLegacyRomanian(it) }
+        // Zero bytes and other controls: UTF-16 without a byte order mark.
+        return listOf(Charsets.UTF_16LE, Charsets.UTF_16BE)
             .asSequence()
-            .map { String(bytes, Charset.forName(it)) }
+            .map { String(bytes, it) }
             .filterNot(::containsSuspiciousControls)
             .map { it to decodingScore(it) }
             .maxByOrNull { it.second }
@@ -180,11 +187,15 @@ object SubtitleParser {
             ?.let(::normalizeLegacyRomanian)
     }
 
-    private fun normalizeLegacyRomanian(value: String): String = value
-        .replace('Ş', 'Ș')
-        .replace('ş', 'ș')
-        .replace('Ţ', 'Ț')
-        .replace('ţ', 'ț')
+    /** Romanian cedilla letters become comma-below ones; Turkish "ş" is correct as it is. */
+    private fun normalizeLegacyRomanian(value: String): String {
+        if (value.any { it == 'ı' || it == 'ğ' || it == 'İ' || it == 'Ğ' }) return value
+        return value
+            .replace('Ş', 'Ș')
+            .replace('ş', 'ș')
+            .replace('Ţ', 'Ț')
+            .replace('ţ', 'ț')
+    }
 
     private fun decodeStrictUtf8(bytes: ByteArray): String? = try {
         Charsets.UTF_8.newDecoder()
@@ -206,7 +217,6 @@ object SubtitleParser {
         if (value.contains("WEBVTT", ignoreCase = true)) score += 10
         score -= value.count { it == '\uFFFD' } * 20
         score -= value.count { it.code in 0x80..0x9F } * 5
-        score += value.count { it in "ăâîșțĂÂÎȘȚéèêëáàäöüçžčćß" }
         return score
     }
 
@@ -435,7 +445,9 @@ object SubtitleParser {
             }
             val start = parseAssTime(parts[startIndex])
             val end = parseAssTime(parts[endIndex])
-            val text = parts.subList(textIndex, parts.size).joinToString(",")
+            val rawText = parts.subList(textIndex, parts.size).joinToString(",")
+            if (ASS_DRAWING.containsMatchIn(rawText)) continue
+            val text = rawText
                 // Some providers return ASS escapes with an extra JSON-style
                 // backslash. Consume the complete run so it never leaks into UI.
                 .replace(ASS_NEWLINE, "\n")
@@ -612,7 +624,7 @@ object SubtitleParser {
 
     private fun cleanCueText(value: String, isWebVtt: Boolean): String {
         var text = value.replace(BR_TAG, "\n")
-        text = text.replace(HTML_TAG, "")
+        text = text.replace(HTML_TAG, "").replace(INLINE_OVERRIDE, "")
         if (isWebVtt) text = text.replace(VTT_HTML_TAG, "")
         return decodeSubtitleEntities(text).trim()
     }

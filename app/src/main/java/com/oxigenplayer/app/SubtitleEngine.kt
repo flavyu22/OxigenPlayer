@@ -17,7 +17,10 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,6 +35,15 @@ data class SubtitleConfig(
 
 internal fun shouldProcessEmbeddedCue(config: SubtitleConfig, externalSubtitleCount: Int): Boolean =
     !config.useExternal || externalSubtitleCount == 0
+
+/** Up to [maximumChars] of text from the start of the document, enough for a safe language guess. */
+internal fun subtitleLanguageSample(subtitles: List<SubtitleEntry>, maximumChars: Int = 1_500): String =
+    buildString {
+        for (entry in subtitles) {
+            if (length >= maximumChars) break
+            append(entry.text.replace('\n', ' ')).append('\n')
+        }
+    }.take(maximumChars)
 
 /** Full text is deliberately part of the key: String.hashCode() alone is collision-prone. */
 internal data class SubtitleTranslationKey(val targetLanguage: String, val text: String)
@@ -111,6 +123,13 @@ class SubtitleEngine(
 
     @Volatile
     private var lastTrackText = ""
+    private var embeddedTrackKey: String? = null
+    private var embeddedTrackLanguage: String? = null
+
+    private val documentLanguageMutex = Mutex()
+
+    @Volatile
+    private var languageCheckedGeneration = -1L
 
     init {
         translationManager.setTargetLanguage(_config.value.targetLang)
@@ -432,6 +451,7 @@ class SubtitleEngine(
         useExternal: Boolean = true
     ) {
         if (released.get()) return
+        EmbeddedSubtitleOffset.offsetMs = offset
         val previous = _config.value
         val next = SubtitleConfig(enabled, lang, offset, useExternal)
         if (previous == next) return
@@ -449,6 +469,7 @@ class SubtitleEngine(
 
         if (translationContextChanged) {
             invalidateTranslationSession()
+            if (previous.useExternal != next.useExternal) startActiveDocument()
             reprocessVisibleSubtitle(next)
         }
     }
@@ -465,13 +486,36 @@ class SubtitleEngine(
         _currentSubtitle.value = null
         _translatedText.value = ""
         invalidateTranslationSession()
-        translationManager.resetAutoDetectedSourceLanguage()
+        startActiveDocument()
+    }
+
+    /**
+     * Tells the engine which subtitle track of the film is playing. [key] identifies the track
+     * inside the current media; null means that no text track is selected.
+     */
+    fun onEmbeddedTrackSelected(key: String?, language: String?) {
+        if (released.get() || key == null || key == embeddedTrackKey) return
+        embeddedTrackKey = key
+        embeddedTrackLanguage = language
+        if (!shouldProcessEmbeddedCue(_config.value, allSubtitles.size)) return
+        lastTrackText = ""
+        _translatedText.value = ""
+        invalidateTranslationSession()
+        startActiveDocument()
+    }
+
+    /** The detected source language belongs to one document: a file or one track of the film. */
+    private fun startActiveDocument() {
+        val embedded = shouldProcessEmbeddedCue(_config.value, allSubtitles.size)
+        translationManager.startDocument(embeddedTrackLanguage.takeIf { embedded })
     }
 
     /** Clears every cue/document reference that must not survive a media URI transition. */
     fun resetForNewMedia() {
         if (released.get()) return
         lastTrackText = ""
+        embeddedTrackKey = null
+        embeddedTrackLanguage = null
         lastPositionMs.set(-1L)
         setSubtitles(emptyList())
     }
@@ -538,6 +582,7 @@ class SubtitleEngine(
         val prefetched = upcomingTranslations[workKey]
 
         cueTranslationJob = scope.launch {
+            val lateFallback = showOriginalIfLate(requestId, entry.text)
             val translated = try {
                 // A prefetch can be cancelled by the worker on its own (stale queue item); that
                 // must not be mistaken for this job's cancellation, which used to leave the cue
@@ -559,6 +604,8 @@ class SubtitleEngine(
                 return@launch
             } catch (_: Exception) {
                 entry.text
+            } finally {
+                lateFallback.cancel()
             }
             writeExternalResultIfCurrent(
                 entry,
@@ -598,6 +645,7 @@ class SubtitleEngine(
     ): String {
         val key = SubtitleTranslationKey(targetLanguage, text)
         memoryCache[key]?.let { return it }
+        detectDocumentLanguageOnce(documentGeneration)
 
         return translationSemaphore.withPermit {
             memoryCache[key]?.let { return@withPermit it }
@@ -612,6 +660,31 @@ class SubtitleEngine(
                 }
                 is TranslationResult.Failure -> result.text
             }
+        }
+    }
+
+    /**
+     * Settles the source language from many lines before the first one is translated. Deciding cue
+     * by cue sent short opening lines ("Hola") to the engine as English and cached the result.
+     */
+    private suspend fun detectDocumentLanguageOnce(documentGeneration: Long) {
+        if (languageCheckedGeneration == documentGeneration) return
+        documentLanguageMutex.withLock {
+            if (languageCheckedGeneration == documentGeneration) return
+            val subtitles = allSubtitles
+            // A loaded file that is switched off says nothing about the film's own track.
+            if (!shouldProcessEmbeddedCue(_config.value, subtitles.size)) {
+                translationManager.detectDocumentLanguage(subtitleLanguageSample(subtitles))
+            }
+            languageCheckedGeneration = documentGeneration
+        }
+    }
+
+    /** Shows the original line when its translation is late, so that a slow engine loses no line. */
+    private fun showOriginalIfLate(requestId: Long, original: String): Job = scope.launch {
+        delay(ORIGINAL_TEXT_GRACE_MS)
+        if (cueRequest.get() == requestId && presentationActive.get() && _translatedText.value.isEmpty()) {
+            _translatedText.value = original
         }
     }
 
@@ -636,11 +709,13 @@ class SubtitleEngine(
     fun onTrackTextReceived(text: String) {
         if (released.get()) return
         val conf = _config.value
+        // Remembered even while an external document is active: otherwise the line that was on
+        // screen when that document was loaded comes back, frozen, once it is switched off.
+        lastTrackText = text
         // Embedded cues are irrelevant while an external document is active and must not advance
         // cueRequest, otherwise they can invalidate the external translation currently in flight.
         if (!shouldProcessEmbeddedCue(conf, allSubtitles.size)) return
 
-        lastTrackText = text
         cueRequest.incrementAndGet()
         if (!presentationActive.get()) {
             _translatedText.value = ""
@@ -663,12 +738,15 @@ class SubtitleEngine(
         _translatedText.value = ""
 
         cueTranslationJob = scope.launch {
+            val lateFallback = showOriginalIfLate(requestId, text)
             val translated = try {
                 translateAndCache(text, conf.targetLang, documentGeneration)
             } catch (cancelled: CancellationException) {
                 return@launch
             } catch (_: Exception) {
                 text
+            } finally {
+                lateFallback.cancel()
             }
 
             val currentConfig = _config.value
@@ -706,6 +784,7 @@ class SubtitleEngine(
     }
 
     private companion object {
+        const val ORIGINAL_TEXT_GRACE_MS = 1_200L
         const val PREFETCH_WINDOW = 25
         const val LOW_RAM_PREFETCH_WINDOW = 10
         const val DEFAULT_PREFETCH_QUEUE = 96

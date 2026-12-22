@@ -49,7 +49,7 @@
     <string name="video_label">Video</string>
     <string name="settings_label">Einstellungen</string>
     <string name="online_search">Online-Suche</string>
-    <string name="online_search_privacy">Der Titel wird erst nach dem Drücken von Suchen an externe Anbieter gesendet.</string>
+    <string name="online_search_privacy">Der Titel wird beim Öffnen dieser Suche oder beim Drücken von Suchen an externe Anbieter gesendet.</string>
     <string name="voice_search">Sprachsuche</string>
     <string name="search">Suchen</string>
     <string name="movie_name_placeholder">Filmname…</string>
@@ -102,6 +102,7 @@
     <string name="voice_search_unavailable">Die Sprachsuche ist nicht verfügbar.</string>
     <string name="subtitle_processing_error">Fehler bei der Untertitelverarbeitung.</string>
     <string name="download_failed">Der Download ist fehlgeschlagen.</string>
+    <string name="subtitle_rar_unsupported">Dieser Untertitel liegt als RAR-Archiv vor, das die App nicht öffnen kann. Versuche ein anderes Ergebnis.</string>
     <string name="login_success">Anmeldung erfolgreich!</string>
     <string name="enter_credentials">Benutzername und Passwort eingeben</string>
     <string name="invalid_credentials">Ungültige Anmeldedaten oder Serverfehler</string>
@@ -109,11 +110,10 @@
     <string name="sign_out">Abmelden</string>
     <string name="save_translated_subtitle">Übersetzte Untertitel speichern</string>
     <string name="translated_progress">%1$d / %2$d übersetzt</string>
-    <string name="adjusting_suffix"> (Anpassen)</string>
     <string name="vertical_position">Vertikale Position</string>
     <string name="playback_settings">Wiedergabeeinstellungen</string>
     <string name="playback_speed">Wiedergabegeschwindigkeit: %s</string>
-    <string name="playback_speed_help">Geschwindigkeit zwischen 0,5x und 2,0x einstellen (OK drücken, um den Regler zu aktivieren)</string>
+    <string name="playback_speed_help">Geschwindigkeit zwischen 0,5x und 2,0x einstellen (Links/Rechts)</string>
     <string name="video_quality_profile">Videoqualitätsprofil</string>
     <string name="quality_auto">Automatisch</string>
     <string name="quality_uhd_4k">4K UHD</string>
@@ -167,7 +167,6 @@
     <string name="save_translation_servers">Server speichern</string>
     <string name="invalid_server_url">Die Serveradresse ist ungültig oder verwendet HTTP außerhalb des lokalen Netzwerks.</string>
     <string name="press_back_again">Drücke erneut Zurück, um die App zu beenden</string>
-    <string name="press_again_to_close_total">Erneut drücken, um vollständig zu beenden</string>
     <string name="external_media_not_allowed">Die externe Medienquelle ist nicht zulässig</string>
     <string name="session_only_access">Der Dateizugriff ist nur für diese Sitzung verfügbar</string>
     <string name="video_picker_unavailable">Die Videoauswahl ist auf diesem Gerät nicht verfügbar</string>
@@ -239,4 +238,10 @@
     <string name="error_network">Netzwerkproblem. Verbindung und Serveradresse prüfen.</string>
     <string name="error_unsupported_format">Dieses Dateiformat wird nicht unterstützt oder die Datei ist beschädigt.</string>
     <string name="error_decoder">Das Gerät konnte Bild oder Ton nicht dekodieren.</string>
+    <string name="continue_watching">Weiterschauen</string>
+    <string name="continue_watching_remaining">Noch %s</string>
+    <string name="continue_watching_hint">Titel gedrückt halten, um ihn zu entfernen</string>
+    <string name="continue_watching_remove">Aus Liste entfernen</string>
+    <string name="continue_watching_clear">Liste leeren</string>
+    <string name="continue_watching_clear_confirm">Zum Leeren erneut drücken</string>
 </resources>

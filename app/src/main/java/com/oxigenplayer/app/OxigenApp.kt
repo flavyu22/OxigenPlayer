@@ -17,6 +17,7 @@ private const val LEGACY_TRIM_MEMORY_RUNNING_CRITICAL = 15
 
 class OxigenApp : Application() {
     val prefs by lazy { PreferencesManager(this) }
+    val watchHistory by lazy { WatchHistoryStore(this) }
     private val maintenanceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {

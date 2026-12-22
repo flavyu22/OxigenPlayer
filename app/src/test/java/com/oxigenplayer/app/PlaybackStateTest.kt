@@ -74,6 +74,14 @@ class PlaybackStateTest {
         )
 
         assertTrue(shouldForcePlaybackControlsVisible(paused))
+        // Seeking a paused film must not take focus off the timeline.
+        assertFalse(shouldForcePlaybackControlsVisible(paused, singleBarOpen = true))
+        assertTrue(
+            shouldForcePlaybackControlsVisible(
+                paused.copy(phase = PlaybackPhase.ENDED),
+                singleBarOpen = true,
+            ),
+        )
         assertFalse(
             shouldForcePlaybackControlsVisible(
                 paused.copy(isPlaying = true, playWhenReady = true),
@@ -82,13 +90,9 @@ class PlaybackStateTest {
     }
 
     @Test
-    fun pendingSelection_rejectsOldAndEmptySnapshots() {
-        val pendingUri = "content://new-video"
-
-        assertFalse(shouldAcceptPlaybackSnapshot(pendingUri, "content://old-video"))
-        assertFalse(shouldAcceptPlaybackSnapshot(pendingUri, null))
-        assertTrue(shouldAcceptPlaybackSnapshot(pendingUri, pendingUri))
-        assertTrue(shouldAcceptPlaybackSnapshot(null, "content://session-video"))
+    fun pendingSelection_rejectsEverySnapshotUntilItIsLoaded() {
+        assertFalse(shouldAcceptPlaybackSnapshot("content://new-video"))
+        assertTrue(shouldAcceptPlaybackSnapshot(null))
     }
 
     @Test

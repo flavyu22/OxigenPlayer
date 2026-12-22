@@ -89,4 +89,12 @@ class SubtitleSyncTest {
         assertEquals("+2.5 s", formatSubtitleSyncOffset(2_500L))
         assertEquals("-10 s", formatSubtitleSyncOffset(-10_000L))
     }
+
+    @Test
+    fun `the film's own subtitles use the same direction as a loaded file`() {
+        // At 10 s with +2 s, the line written for 8 s is on screen.
+        assertEquals(8_000_000L, shiftedSubtitlePositionUs(10_000_000L, 2_000L))
+        assertEquals(10_500_000L, shiftedSubtitlePositionUs(10_000_000L, -500L))
+        assertEquals(10_000_000L, shiftedSubtitlePositionUs(10_000_000L, 0L))
+    }
 }

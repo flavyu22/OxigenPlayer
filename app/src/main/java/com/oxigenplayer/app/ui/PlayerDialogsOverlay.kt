@@ -241,6 +241,7 @@ fun PlayerDialogsOverlay(
                     currentAppLang = state.currentAppLang,
                     useExternalSubtitles = state.useExternalSubtitles,
                     onUseExternalSubtitlesChange = actions.onUseExternalSubtitlesChange,
+                    hasExternalSubtitles = state.externalSubtitles.isNotEmpty(),
                     onPickExternalSubtitles = actions.onPickExternalSubtitles,
                 )
             } else {

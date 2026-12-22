@@ -49,7 +49,7 @@
     <string name="video_label">Видео</string>
     <string name="settings_label">Настройки</string>
     <string name="online_search">Онлайн поиск</string>
-    <string name="online_search_privacy">Название отправляется внешним поставщикам только после нажатия кнопки «Поиск».</string>
+    <string name="online_search_privacy">Название отправляется внешним поставщикам при открытии этого поиска или нажатии кнопки «Поиск».</string>
     <string name="voice_search">Голосовой поиск</string>
     <string name="search">Поиск</string>
     <string name="movie_name_placeholder">Название фильма…</string>
@@ -102,6 +102,7 @@
     <string name="voice_search_unavailable">Голосовой поиск недоступен.</string>
     <string name="subtitle_processing_error">Ошибка обработки субтитров.</string>
     <string name="download_failed">Ошибка загрузки.</string>
+    <string name="subtitle_rar_unsupported">Эти субтитры упакованы в архив RAR, который приложение не может открыть. Попробуйте другой результат.</string>
     <string name="login_success">Вход выполнен!</string>
     <string name="enter_credentials">Введите имя пользователя и пароль</string>
     <string name="invalid_credentials">Неверные данные или ошибка сервера</string>
@@ -109,11 +110,10 @@
     <string name="sign_out">Выйти</string>
     <string name="save_translated_subtitle">Сохранить переведённые субтитры</string>
     <string name="translated_progress">Переведено: %1$d / %2$d</string>
-    <string name="adjusting_suffix"> (Настройка)</string>
     <string name="vertical_position">Вертикальное положение</string>
     <string name="playback_settings">Настройки воспроизведения</string>
     <string name="playback_speed">Скорость воспроизведения: %s</string>
-    <string name="playback_speed_help">Настройте скорость от 0,5x до 2,0x (нажмите OK, чтобы активировать ползунок)</string>
+    <string name="playback_speed_help">Настройте скорость от 0,5x до 2,0x (Влево/Вправо)</string>
     <string name="video_quality_profile">Профиль качества видео</string>
     <string name="quality_auto">Авто</string>
     <string name="quality_uhd_4k">4K UHD</string>
@@ -167,7 +167,6 @@
     <string name="save_translation_servers">Сохранить серверы</string>
     <string name="invalid_server_url">Адрес сервера недействителен или использует HTTP вне локальной сети.</string>
     <string name="press_back_again">Нажмите «Назад» ещё раз, чтобы выйти</string>
-    <string name="press_again_to_close_total">Нажмите ещё раз, чтобы полностью закрыть</string>
     <string name="external_media_not_allowed">Внешний источник мультимедиа не разрешён</string>
     <string name="session_only_access">Доступ к файлу действует только в этом сеансе</string>
     <string name="video_picker_unavailable">Средство выбора видео недоступно на этом устройстве</string>
@@ -239,4 +238,10 @@
     <string name="error_network">Проблема с сетью. Проверьте подключение и адрес сервера.</string>
     <string name="error_unsupported_format">Этот формат файла не поддерживается или файл повреждён.</string>
     <string name="error_decoder">Устройство не смогло декодировать видео или звук.</string>
+    <string name="continue_watching">Продолжить просмотр</string>
+    <string name="continue_watching_remaining">Осталось %s</string>
+    <string name="continue_watching_hint">Удерживайте название, чтобы убрать его</string>
+    <string name="continue_watching_remove">Убрать из списка</string>
+    <string name="continue_watching_clear">Очистить список</string>
+    <string name="continue_watching_clear_confirm">Нажмите ещё раз, чтобы очистить</string>
 </resources>

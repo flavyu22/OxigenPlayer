@@ -34,6 +34,31 @@ internal fun applyVideoQualityProfile(player: Player, profile: VideoQualityProfi
     return true
 }
 
+/**
+ * Languages whose embedded subtitles start by themselves. With translation on, a film's own
+ * subtitles are the text to translate, so any common language will do; the target comes first
+ * because it needs no translation. With translation off the film's own defaults decide.
+ */
+internal fun automaticSubtitleLanguages(
+    translationEnabled: Boolean,
+    sourceLanguage: String,
+    targetLanguage: String,
+): List<String> {
+    if (!translationEnabled) return emptyList()
+    return (listOf(targetLanguage, sourceLanguage, "en") + PreferencesManager.SUPPORTED_APP_LANGUAGES)
+        .filter { it != "auto" && it.isNotBlank() }
+        .distinct()
+}
+
+internal fun applyAutomaticSubtitleLanguages(player: Player, languages: List<String>) {
+    if (!player.isCommandAvailable(Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS)) return
+    player.trackSelectionParameters = player.trackSelectionParameters
+        .buildUpon()
+        .setPreferredTextLanguages(*languages.toTypedArray())
+        .setSelectUndeterminedTextLanguage(languages.isNotEmpty())
+        .build()
+}
+
 internal fun sleepTimerDeadline(nowElapsedRealtimeMs: Long, minutes: Int): Long =
     if (minutes <= 0) 0L else nowElapsedRealtimeMs + minutes.coerceAtMost(12 * 60) * 60_000L
 

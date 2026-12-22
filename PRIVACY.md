@@ -5,10 +5,17 @@ upload media content to OxigenPlayer infrastructure. The media browser requests
 read-only access and uses it only to list and play device or removable-storage
 media selected by the user.
 
+"Continue watching" keeps the title, address and position of up to 20 unfinished
+videos in private app storage; it is never uploaded and can be cleared from the
+start screen. On Android TV the five newest titles and their progress are also
+shown on the home screen, where other apps with TV-guide access may read them.
+The media address itself is not shared there.
+
 Network actions are explicit:
 
-- online subtitle search sends the entered title, languages and normal network
-  metadata to the selected provider;
+- opening online subtitle search sends the detected film title, and pressing
+  Search sends the entered title, with languages and normal network metadata, to
+  the subtitle providers;
 - configured TMDB lookup can send the title to improve subtitle matching;
 - translation is disabled by default; cloud-capable engines receive subtitle
   text only after the user enables translation and selects a compatible mode;

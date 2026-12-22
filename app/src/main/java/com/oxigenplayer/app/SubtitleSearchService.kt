@@ -27,7 +27,6 @@ import java.net.SocketTimeoutException
 import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import java.util.regex.Pattern
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
 
@@ -36,12 +35,12 @@ private val RELEASE_TAG_REGEX = Regex("""\b(1080p|720p|480p|2160p|4k|bluray|web-
 private val YEAR_REGEX = Regex("""\b(19|20)\d{2}\b""")
 private val COMBINING_MARKS_REGEX = Regex("""\p{M}+""")
 private val NON_WORD_REGEX = Regex("""[^\p{L}\p{N}]+""")
+private val RELEASE_GROUP_PREFIX_REGEX = Regex("""^[\p{L}\p{N}]{2,}-(?=[\p{L}\p{N}])""")
 private val WHITESPACE_REGEX = Regex("""\s+""")
 private val IMDB_ID_IN_TEXT_REGEX = Regex("""\btt\d{7,10}\b""")
 private val IMDB_ID_REGEX = Regex("""tt\d{7,10}""")
 private val NUMERIC_ID_REGEX = Regex("""\d{1,12}""")
 private val LANGUAGE_CODE_REGEX = Regex("[a-z]{2,3}")
-private val HTML_TAG_REGEX = Regex("<[^>]*>")
 
 data class SubtitleSearchResult(
     val id: String,
@@ -77,7 +76,11 @@ data class SearchResult(
     val failures: List<SubtitleProviderFailure> = emptyList(),
 )
 
-class SubtitleDownloadException(message: String, val isUnauthorized: Boolean = false) : Exception(message)
+class SubtitleDownloadException(
+    message: String,
+    val isUnauthorized: Boolean = false,
+    val isRarArchive: Boolean = false,
+) : Exception(message)
 
 internal data class SubtitlePayloadLimits(
     val maxDownloadBytes: Int = 8 * 1024 * 1024,
@@ -114,6 +117,11 @@ internal object SubtitlePayloadCodec {
         }
         return output.toByteArray()
     }
+
+    /** RAR 4 and 5 share this signature. Android has no RAR reader, so these cannot be opened. */
+    fun isRarArchive(bytes: ByteArray): Boolean =
+        bytes.size >= 7 && String(bytes, 0, 4, Charsets.ISO_8859_1) == "Rar!" &&
+            bytes[4] == 0x1A.toByte() && bytes[5] == 0x07.toByte()
 
     fun decodeSubtitle(
         bytes: ByteArray,
@@ -249,6 +257,19 @@ private fun releaseYearMatch(query: String): MatchResult? = YEAR_REGEX.findAll(q
 
 internal fun releaseYearInQuery(query: String): String? = releaseYearMatch(query)?.value
 
+/**
+ * OpenSubtitles answers a request whose parameters are not in alphabetical order with a redirect,
+ * which this client refuses to follow: every search by title failed.
+ */
+internal fun openSubtitlesSearchUrl(baseUrl: String, encodedParameters: Map<String, String>): String =
+    encodedParameters.toSortedMap().entries.joinToString("&", "$baseUrl/subtitles?") { "${it.key}=${it.value}" }
+
+/** "classicalhd-sintel 2010" without the release group in front of the title, or null. */
+internal fun queryWithoutReleaseGroup(query: String): String? {
+    val trimmed = query.trim()
+    return RELEASE_GROUP_PREFIX_REGEX.replaceFirst(trimmed, "").takeIf { it.isNotBlank() && it != trimmed }
+}
+
 private fun normalizeForMatch(text: String): String {
     val withoutYear = text.replace(YEAR_REGEX, " ")
     val withoutMarks = Normalizer.normalize(withoutYear, Normalizer.Form.NFKD)
@@ -288,7 +309,13 @@ internal fun rankSubtitleResults(
             }
         }
         .sortedWith(
-            compareByDescending<SubtitleSearchResult> { it.matchedByImdb }
+            // Titrari.ro has no IMDb ids; the exact title and year are just as good a match.
+            compareByDescending<SubtitleSearchResult> { result ->
+                result.matchedByImdb || (
+                    requestedYear != null && result.year == requestedYear &&
+                        normalizeForMatch(result.movieName) == targetNorm
+                    )
+            }
                 .thenBy { result ->
                     when {
                         requestedYear == null || result.year == requestedYear -> 0
@@ -351,7 +378,15 @@ class SubtitleSearchService(providerConfig: SubtitleProviderConfig = SubtitlePro
         .retryOnConnectionFailure(true)
         .build()
 
-    suspend fun searchSubtitles(query: String, lang: String = "ro,en", token: String? = null): SearchResult = coroutineScope {
+    suspend fun searchSubtitles(query: String, lang: String = "ro,en", token: String? = null): SearchResult {
+        val result = searchExactTitle(query, lang, token)
+        if (result.subtitles.isNotEmpty()) return result
+        // Only after an empty answer: a hyphen is often part of the title ("Spider-Man").
+        val shorter = queryWithoutReleaseGroup(query) ?: return result
+        return searchExactTitle(shorter, lang, token).takeIf { it.subtitles.isNotEmpty() } ?: result
+    }
+
+    private suspend fun searchExactTitle(query: String, lang: String, token: String?): SearchResult = coroutineScope {
         val normalizedQuery = query.trim().take(MAX_RAW_QUERY_CHARS)
         if (normalizedQuery.isBlank()) return@coroutineScope SearchResult(emptyList(), null)
         val languages = normalizeSearchLanguages(lang)
@@ -368,7 +403,10 @@ class SubtitleSearchService(providerConfig: SubtitleProviderConfig = SubtitlePro
 
         titleSearches += async { providerCall("OpenSubtitles") { searchOpenSubtitles(normalizedQuery, languageParameter, token) } }
         titleSearches += async { providerCall("SubDL") { searchSubDL(normalizedQuery, languageParameter) } }
-        titleSearches += async { providerCall("Titrari.ro") { searchTitrariRo(normalizedQuery) } }
+        // Titrari.ro only has Romanian subtitles and takes no language parameter.
+        if ("ro" in languages) {
+            titleSearches += async { providerCall("Titrari.ro") { searchTitrariRo(normalizedQuery) } }
+        }
 
         languages.forEach { language ->
             titleSearches += async { providerCall("Subs.ro") { searchSubsRo(normalizedQuery, language) } }
@@ -494,6 +532,7 @@ class SubtitleSearchService(providerConfig: SubtitleProviderConfig = SubtitlePro
         initialUrl: String,
         trustedDomains: Set<String>,
         attachSubsRoApiKey: Boolean = false,
+        initialReferer: String? = null,
     ): ByteArray {
         var currentUrl = initialUrl.toHttpUrlOrNull()
             ?: throw SubtitleDownloadException("Invalid download URL")
@@ -510,6 +549,7 @@ class SubtitleSearchService(providerConfig: SubtitleProviderConfig = SubtitlePro
                 .url(currentUrl)
                 .header("User-Agent", USER_AGENT)
                 .apply {
+                    if (isInitial && initialReferer != null) header("Referer", initialReferer)
                     // The credential is sent to any subs.ro subdomain, but never to an external CDN redirect.
                     val host = currentUrl.host
                     if (attachSubsRoApiKey && (host.equals("subs.ro", true) || host.endsWith(".subs.ro", true))) {
@@ -557,7 +597,7 @@ class SubtitleSearchService(providerConfig: SubtitleProviderConfig = SubtitlePro
             if (cleanQuery.isEmpty()) return@withContext SearchResult(emptyList(), null)
 
             val encodedQuery = java.net.URLEncoder.encode(cleanQuery, "UTF-8")
-            val url = "$OS_BASE_URL/subtitles?query=$encodedQuery&languages=$lang"
+            val url = openSubtitlesSearchUrl(OS_BASE_URL, mapOf("query" to encodedQuery, "languages" to lang))
             val request = Request.Builder()
                 .url(url)
                 .header("Api-Key", OS_API_KEY)
@@ -587,7 +627,7 @@ class SubtitleSearchService(providerConfig: SubtitleProviderConfig = SubtitlePro
                 return@withContext providerFailure("OpenSubtitles", SubtitleProviderFailureKind.INVALID_RESPONSE, "invalid IMDb id")
             }
 
-            val url = "$OS_BASE_URL/subtitles?imdb_id=$numericId&languages=$lang"
+            val url = openSubtitlesSearchUrl(OS_BASE_URL, mapOf("imdb_id" to numericId, "languages" to lang))
             val request = Request.Builder()
                 .url(url)
                 .header("Api-Key", OS_API_KEY)
@@ -830,7 +870,9 @@ class SubtitleSearchService(providerConfig: SubtitleProviderConfig = SubtitlePro
 
     private suspend fun searchTitrariRo(query: String): SearchResult = withContext(Dispatchers.IO) {
         try {
-            val cleanQuery = cleanQuery(query)
+            // The site matches titles only: a release year in the query returns nothing.
+            val yearMatch = releaseYearMatch(query)
+            val cleanQuery = cleanQuery(yearMatch?.let { query.removeRange(it.range) } ?: query)
             if (cleanQuery.isEmpty()) return@withContext SearchResult(emptyList(), null)
 
             val encoded = java.net.URLEncoder.encode(cleanQuery, "UTF-8")
@@ -843,52 +885,14 @@ class SubtitleSearchService(providerConfig: SubtitleProviderConfig = SubtitlePro
 
             apiClient.newCall(request).awaitResponse().use { response ->
                 if (response.isSuccessful) {
-                    val html = readBodyText(response.body, MAX_HTML_RESPONSE_BYTES) ?: ""
-                    val list = mutableListOf<SubtitleSearchResult>()
-
-                    val sections = html.split("<td class=\"row1 test\"")
-                    for (section in sections) {
-                        if (!section.contains("get.php?id=")) continue
-
-                        val idMatcher = Pattern.compile("get\\.php\\?id=(\\d+)").matcher(section)
-                        val titleMatcher = Pattern.compile("<h1><a[^>]*>(.*?)</a></h1>").matcher(section)
-                        val langMatcher = Pattern.compile("\\[ (.*?) ]").matcher(section)
-
-                        if (idMatcher.find()) {
-                            val id = idMatcher.group(1) ?: continue
-                            val name = if (titleMatcher.find()) {
-                                titleMatcher.group(1)?.replace(HTML_TAG_REGEX, "")?.trim() ?: "Titrari.ro Subtitle"
-                            } else "Titrari.ro Subtitle"
-
-                            val lang = if (langMatcher.find()) langMatcher.group(1)?.trim()?.uppercase(Locale.ROOT) ?: "RO" else "RO"
-
-                            list.add(SubtitleSearchResult(
-                                id = id,
-                                fileName = name,
-                                language = if (lang == "ROMANA") "RO" else lang,
-                                downloadUrl = "$TITRARI_RO_BASE/get.php?id=$id",
-                                movieName = name,
-                                source = "Titrari.ro"
-                            ))
-                        }
+                    val html = readBodyText(response.body, MAX_HTML_RESPONSE_BYTES).orEmpty()
+                    val list = TitrariSearchParser.parse(html, TITRARI_RO_BASE)
+                    // Download links without a readable title mean that the page changed again.
+                    if (list.isEmpty() && html.contains("get.php?id=")) {
+                        providerFailure("Titrari.ro", SubtitleProviderFailureKind.INVALID_RESPONSE)
+                    } else {
+                        SearchResult(list, null)
                     }
-
-                    if (list.isEmpty()) {
-                        val pattern = Pattern.compile("href=[\"']?get\\.php\\?id=(\\d+)", Pattern.CASE_INSENSITIVE)
-                        val matcher = pattern.matcher(html)
-                        while (matcher.find()) {
-                            val id = matcher.group(1) ?: continue
-                            list.add(SubtitleSearchResult(
-                                id = id,
-                                fileName = "Titrari.ro Subtitle $id",
-                                language = "RO",
-                                downloadUrl = "$TITRARI_RO_BASE/get.php?id=$id",
-                                movieName = "Subtitle $id",
-                                source = "Titrari.ro"
-                            ))
-                        }
-                    }
-                    SearchResult(list, null)
                 } else providerHttpFailure("Titrari.ro", response.code)
             }
         } catch (error: Exception) {
@@ -956,7 +960,8 @@ class SubtitleSearchService(providerConfig: SubtitleProviderConfig = SubtitlePro
                 throw SubtitleDownloadException("Identificator Titrari.ro invalid")
             }
             val url = "$TITRARI_RO_BASE/get.php?id=$id"
-            val bytes = downloadTrustedBytes(url, TITRARI_DOWNLOAD_DOMAINS)
+            // Without the referring page the site redirects to it instead of sending the file.
+            val bytes = downloadTrustedBytes(url, TITRARI_DOWNLOAD_DOMAINS, initialReferer = "$TITRARI_RO_BASE/")
             parseDownloadedSubtitle(bytes, "Titrari.ro")
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -1014,6 +1019,9 @@ class SubtitleSearchService(providerConfig: SubtitleProviderConfig = SubtitlePro
     }
 
     private fun parseDownloadedSubtitle(bytes: ByteArray, provider: String): List<SubtitleEntry> {
+        if (SubtitlePayloadCodec.isRarArchive(bytes)) {
+            throw SubtitleDownloadException("$provider: RAR", isRarArchive = true)
+        }
         val content = SubtitlePayloadCodec.extractSrtFromZip(bytes, payloadLimits)
             ?: SubtitlePayloadCodec.decodeSubtitle(bytes, payloadLimits)
             ?: throw SubtitleDownloadException("$provider: format de subtitrare invalid")

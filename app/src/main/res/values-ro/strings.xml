@@ -49,7 +49,7 @@
     <string name="video_label">Video</string>
     <string name="settings_label">Setări</string>
     <string name="online_search">Căutare Online</string>
-    <string name="online_search_privacy">Titlul este trimis furnizorilor externi numai după ce apeși Caută.</string>
+    <string name="online_search_privacy">Titlul este trimis furnizorilor externi când deschizi căutarea sau apeși Caută.</string>
     <string name="voice_search">Căutare Vocală</string>
     <string name="search">Caută</string>
     <string name="movie_name_placeholder">Nume film…</string>
@@ -102,6 +102,7 @@
     <string name="voice_search_unavailable">Căutarea vocală nu este disponibilă.</string>
     <string name="subtitle_processing_error">Eroare la procesarea subtitrării.</string>
     <string name="download_failed">Descărcarea a eșuat.</string>
+    <string name="subtitle_rar_unsupported">Subtitrarea este într-o arhivă RAR, pe care aplicația nu o poate deschide. Încearcă alt rezultat.</string>
     <string name="login_success">Conectat cu succes!</string>
     <string name="enter_credentials">Introdu utilizatorul și parola</string>
     <string name="invalid_credentials">Date incorecte sau eroare de server</string>
@@ -109,11 +110,10 @@
     <string name="sign_out">Deconectare</string>
     <string name="save_translated_subtitle">Salvează subtitrarea tradusă</string>
     <string name="translated_progress">%1$d / %2$d traduse</string>
-    <string name="adjusting_suffix"> (Ajustează)</string>
     <string name="vertical_position">Poziție verticală</string>
     <string name="playback_settings">Setări redare</string>
     <string name="playback_speed">Viteză redare: %s</string>
-    <string name="playback_speed_help">Ajustează viteza între 0,5x și 2,0x (apasă OK pentru a activa glisorul)</string>
+    <string name="playback_speed_help">Ajustează viteza între 0,5x și 2,0x (Stânga/Dreapta)</string>
     <string name="video_quality_profile">Profil calitate video</string>
     <string name="quality_auto">Automat</string>
     <string name="quality_uhd_4k">4K UHD</string>
@@ -167,7 +167,6 @@
     <string name="save_translation_servers">Salvează serverele</string>
     <string name="invalid_server_url">Adresa serverului nu este validă sau folosește HTTP în afara rețelei locale.</string>
     <string name="press_back_again">Apasă încă o dată pentru a ieși</string>
-    <string name="press_again_to_close_total">Apasă încă o dată pentru a închide complet</string>
     <string name="external_media_not_allowed">Sursa media externă nu este permisă</string>
     <string name="session_only_access">Accesul la fișier este disponibil doar în această sesiune</string>
     <string name="video_picker_unavailable">Selectorul video nu este disponibil pe acest dispozitiv</string>
@@ -239,6 +238,12 @@
     <string name="error_network">Problemă de rețea. Verifică conexiunea și adresa serverului.</string>
     <string name="error_unsupported_format">Formatul fișierului nu este acceptat sau fișierul este deteriorat.</string>
     <string name="error_decoder">Dispozitivul nu a putut decoda imaginea sau sunetul.</string>
+    <string name="continue_watching">Continuă vizionarea</string>
+    <string name="continue_watching_remaining">Au rămas %s</string>
+    <string name="continue_watching_hint">Ține apăsat pe un titlu ca să îl elimini</string>
+    <string name="continue_watching_remove">Elimină din listă</string>
+    <string name="continue_watching_clear">Golește lista</string>
+    <string name="continue_watching_clear_confirm">Apasă din nou pentru a goli</string>
 </resources>
 
 

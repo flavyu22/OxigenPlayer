@@ -49,7 +49,7 @@
     <string name="video_label">Vidéo</string>
     <string name="settings_label">Paramètres</string>
     <string name="online_search">Recherche en ligne</string>
-    <string name="online_search_privacy">Le titre n’est envoyé aux fournisseurs externes qu’après avoir appuyé sur Rechercher.</string>
+    <string name="online_search_privacy">Le titre est envoyé aux fournisseurs externes à l’ouverture de cette recherche ou en appuyant sur Rechercher.</string>
     <string name="voice_search">Recherche vocale</string>
     <string name="search">Rechercher</string>
     <string name="movie_name_placeholder">Nom du film…</string>
@@ -102,6 +102,7 @@
     <string name="voice_search_unavailable">La recherche vocale n’est pas disponible.</string>
     <string name="subtitle_processing_error">Erreur de traitement des sous-titres.</string>
     <string name="download_failed">Le téléchargement a échoué.</string>
+    <string name="subtitle_rar_unsupported">Ce sous-titre est dans une archive RAR que l\'application ne peut pas ouvrir. Essayez un autre résultat.</string>
     <string name="login_success">Connexion réussie !</string>
     <string name="enter_credentials">Saisissez le nom d’utilisateur et le mot de passe</string>
     <string name="invalid_credentials">Identifiants incorrects ou erreur du serveur</string>
@@ -109,11 +110,10 @@
     <string name="sign_out">Se déconnecter</string>
     <string name="save_translated_subtitle">Enregistrer les sous-titres traduits</string>
     <string name="translated_progress">%1$d / %2$d traduits</string>
-    <string name="adjusting_suffix"> (Réglage)</string>
     <string name="vertical_position">Position verticale</string>
     <string name="playback_settings">Paramètres de lecture</string>
     <string name="playback_speed">Vitesse de lecture : %s</string>
-    <string name="playback_speed_help">Réglez la vitesse entre 0,5x et 2,0x (appuyez sur OK pour activer le curseur)</string>
+    <string name="playback_speed_help">Réglez la vitesse entre 0,5x et 2,0x (Gauche/Droite)</string>
     <string name="video_quality_profile">Profil de qualité vidéo</string>
     <string name="quality_auto">Automatique</string>
     <string name="quality_uhd_4k">4K UHD</string>
@@ -167,7 +167,6 @@
     <string name="save_translation_servers">Enregistrer les serveurs</string>
     <string name="invalid_server_url">L’adresse du serveur est invalide ou utilise HTTP en dehors du réseau local.</string>
     <string name="press_back_again">Appuyez encore une fois sur Retour pour quitter</string>
-    <string name="press_again_to_close_total">Appuyez à nouveau pour fermer complètement</string>
     <string name="external_media_not_allowed">La source multimédia externe n’est pas autorisée</string>
     <string name="session_only_access">L’accès au fichier est disponible uniquement pour cette session</string>
     <string name="video_picker_unavailable">Le sélecteur vidéo n’est pas disponible sur cet appareil</string>
@@ -239,4 +238,10 @@
     <string name="error_network">Problème réseau. Vérifiez la connexion et l\'adresse du serveur.</string>
     <string name="error_unsupported_format">Ce format de fichier n\'est pas pris en charge ou le fichier est endommagé.</string>
     <string name="error_decoder">L\'appareil n\'a pas pu décoder la vidéo ou l\'audio.</string>
+    <string name="continue_watching">Reprendre la lecture</string>
+    <string name="continue_watching_remaining">%s restantes</string>
+    <string name="continue_watching_hint">Appuyez longuement sur un titre pour le retirer</string>
+    <string name="continue_watching_remove">Retirer de la liste</string>
+    <string name="continue_watching_clear">Vider la liste</string>
+    <string name="continue_watching_clear_confirm">Appuyez encore pour vider</string>
 </resources>

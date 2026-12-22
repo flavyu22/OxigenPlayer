@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -114,7 +116,14 @@ fun MainSettingsDialog(
     onCheckUpdate: () -> Unit
 ) {
     var activeCategory by remember { mutableStateOf<String?>(null) }
+    // Leaving a page returns to the category it was opened from, not to the top of the list.
+    var lastCategory by remember { mutableStateOf("translation") }
+    val openCategory: (String) -> Unit = {
+        lastCategory = it
+        activeCategory = it
+    }
     val categoryFocusRequester = remember { FocusRequester() }
+    fun categoryFocus(category: String) = categoryFocusRequester.takeIf { lastCategory == category }
     val subcategoryFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(activeCategory) {
@@ -153,15 +162,16 @@ fun MainSettingsDialog(
                             CategoryButton(
                                 text = OxigenStrings.get(currentAppLang, "translation_label"),
                                 icon = Icons.Default.Translate,
-                                focusRequester = categoryFocusRequester,
-                            ) { activeCategory = "translation" }
-                            CategoryButton(OxigenStrings.get(currentAppLang, "style_label"), Icons.Default.ColorLens) { activeCategory = "style" }
-                            CategoryButton(OxigenStrings.get(currentAppLang, "playback_label"), Icons.Default.Speed) { activeCategory = "playback" }
-                            CategoryButton(OxigenStrings.get(currentAppLang, "language_label"), Icons.Default.Language) { activeCategory = "lang" }
+                                focusRequester = categoryFocus("translation"),
+                            ) { openCategory("translation") }
+                            CategoryButton(OxigenStrings.get(currentAppLang, "style_label"), Icons.Default.ColorLens, categoryFocus("style")) { openCategory("style") }
+                            CategoryButton(OxigenStrings.get(currentAppLang, "playback_label"), Icons.Default.Speed, categoryFocus("playback")) { openCategory("playback") }
+                            CategoryButton(OxigenStrings.get(currentAppLang, "language_label"), Icons.Default.Language, categoryFocus("lang")) { openCategory("lang") }
                             CategoryButton(
                                 OxigenStrings.get(currentAppLang, "provider_credentials"),
                                 Icons.Default.VpnKey,
-                            ) { activeCategory = "account" }
+                                categoryFocus("account"),
+                            ) { openCategory("account") }
 
                             Spacer(modifier = Modifier.height(8.dp))
 
@@ -350,6 +360,7 @@ fun TranslationSettingsContent(
 ) {
     var showSourcePicker by remember { mutableStateOf(false) }
     var showTargetPicker by remember { mutableStateOf(false) }
+    var showServers by remember { mutableStateOf(false) }
     var libreUrl by remember(translationProviderConfig.libreTranslateBaseUrl) {
         mutableStateOf(translationProviderConfig.libreTranslateBaseUrl)
     }
@@ -409,174 +420,28 @@ fun TranslationSettingsContent(
             Text(OxigenStrings.get(currentAppLang, "translation_label"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
 
-        SettingsRow(OxigenStrings.get(currentAppLang, "enable_translation_label"), "") {
-            Switch(
-                checked = isTranslationEnabled,
-                onCheckedChange = null,
-                modifier = Modifier.tvFocusable(onClick = { onTranslationToggle(!isTranslationEnabled) })
-            )
-        }
+        // The whole row is the target: a lone switch at the right edge was skipped by Down.
+        ProfessionalToggleRow(
+            title = OxigenStrings.get(currentAppLang, "enable_translation_label"),
+            subtitle = "",
+            checked = isTranslationEnabled,
+            onCheckedChange = onTranslationToggle,
+        )
 
-        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
-
-        Text(OxigenStrings.get(currentAppLang, "translation_engine"), fontWeight = FontWeight.Bold)
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val normalizedConfig = editedProviderConfig.normalized()
-            val providers = buildList {
-                add(TranslationSource.AUTO to true)
-                if (mlKitAllowed) add(TranslationSource.MLKIT to true)
-                if (geminiNanoIncluded) {
-                    add(TranslationSource.GEMINI_NANO to geminiNanoAvailable)
-                }
-                add(TranslationSource.MY_MEMORY to true)
-                add(TranslationSource.MOZHI to normalizedConfig.isMozhiConfigured)
-                add(TranslationSource.LIBRE_TRANSLATE to normalizedConfig.isLibreTranslateConfigured)
-                add(TranslationSource.OLLAMA to normalizedConfig.isOllamaConfigured)
-                if (normalizedConfig.deepLAuthKey.isNotBlank() || ProviderAvailability.deepL) {
-                    add(TranslationSource.DEEPL to true)
-                }
-            }
-            providers.chunked(2).forEach { rowProviders ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    rowProviders.forEach { (source, enabled) ->
-                        TranslationEngineButton(
-                            source = source,
-                            selected = translationSource == source,
-                            enabled = enabled,
-                            modifier = Modifier.weight(1f),
-                            currentAppLang = currentAppLang,
-                            onClick = { onSourceChange(source) },
-                        )
-                    }
-                    if (rowProviders.size == 1) Spacer(Modifier.weight(1f))
-                }
-            }
-
-            if (isTelevisionDevice(LocalContext.current)) {
-                Text(
-                    OxigenStrings.get(currentAppLang, "mlkit_tv_unavailable"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (geminiNanoIncluded) {
-                Text(
-                    OxigenStrings.get(currentAppLang, "gemini_nano_device_note"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            val selectedMayUseCloud = when (translationSource) {
-                TranslationSource.MLKIT,
-                TranslationSource.GEMINI_NANO -> false
-                TranslationSource.OLLAMA ->
-                    translationEndpointScope(normalizedConfig.ollamaBaseUrl) != TranslationEndpointScope.LOCAL
-                else -> translationSource.mayUseCloud
-            }
-            if (selectedMayUseCloud) {
-                Text(
-                    OxigenStrings.get(currentAppLang, "cloud_translation_privacy"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-            }
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-            Text(
-                OxigenStrings.get(currentAppLang, "free_translation_servers"),
-                fontWeight = FontWeight.Bold,
-            )
-            OutlinedTextField(
-                value = libreUrl,
-                onValueChange = { libreUrl = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(OxigenStrings.get(currentAppLang, "libretranslate_server_url")) },
-                placeholder = { Text("http://192.168.1.10:5000") },
-                singleLine = true,
-            )
-            OutlinedTextField(
-                value = libreKey,
-                onValueChange = { libreKey = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(OxigenStrings.get(currentAppLang, "libretranslate_api_key")) },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
-            )
-            OutlinedTextField(
-                value = mozhiUrl,
-                onValueChange = { mozhiUrl = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(OxigenStrings.get(currentAppLang, "mozhi_server_url")) },
-                placeholder = { Text(TranslationProviderConfig.DEFAULT_MOZHI_BASE_URL) },
-                singleLine = true,
-            )
-            OutlinedTextField(
-                value = mozhiEngine,
-                onValueChange = { mozhiEngine = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(OxigenStrings.get(currentAppLang, "mozhi_engine")) },
-                placeholder = { Text(TranslationProviderConfig.DEFAULT_MOZHI_ENGINE) },
-                supportingText = { Text("google / duckduckgo / mymemory / libretranslate / reverso / yandex / deepl") },
-                singleLine = true,
-            )
-            OutlinedTextField(
-                value = deepLKey,
-                onValueChange = { deepLKey = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(OxigenStrings.get(currentAppLang, "deepl_api_key")) },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
-            )
-            OutlinedTextField(
-                value = ollamaUrl,
-                onValueChange = { ollamaUrl = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(OxigenStrings.get(currentAppLang, "ollama_server_url")) },
-                placeholder = { Text("http://192.168.1.10:11434") },
-                singleLine = true,
-            )
-            OutlinedTextField(
-                value = ollamaModel,
-                onValueChange = { ollamaModel = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(OxigenStrings.get(currentAppLang, "ollama_model")) },
-                placeholder = { Text("qwen3:4b") },
-                singleLine = true,
-            )
-            OutlinedTextField(
-                value = ollamaToken,
-                onValueChange = { ollamaToken = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(OxigenStrings.get(currentAppLang, "optional_token")) },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
-            )
-            Text(
-                OxigenStrings.get(currentAppLang, "local_server_hint"),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Button(
-                onClick = { onTranslationProviderConfigChange(editedProviderConfig) },
-                enabled = endpointFieldsValid,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(OxigenStrings.get(currentAppLang, "save_translation_servers"))
-            }
-            if (!endpointFieldsValid) {
-                Text(
-                    OxigenStrings.get(currentAppLang, "invalid_server_url"),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
+        SettingsChoiceRow(
+            title = OxigenStrings.get(currentAppLang, "target_lang"),
+            value = localizedLanguageName(targetLang, currentAppLang),
+            onClick = { showTargetPicker = true },
+        )
+        SettingsChoiceRow(
+            title = OxigenStrings.get(currentAppLang, "source_lang"),
+            value = if (sourceLang == "auto") {
+                OxigenStrings.get(currentAppLang, "automatic_track")
+            } else {
+                localizedLanguageName(sourceLang, currentAppLang)
+            },
+            onClick = { showSourcePicker = true },
+        )
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
 
@@ -643,31 +508,187 @@ fun TranslationSettingsContent(
             )
         }
 
-
         HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
 
-        val sourceLabel = if (sourceLang == "auto") {
-            OxigenStrings.get(currentAppLang, "automatic_track")
-        } else {
-            localizedLanguageName(sourceLang, currentAppLang)
-        }
-        SettingsRow(OxigenStrings.get(currentAppLang, "source_lang"), sourceLabel) {
-            Box(modifier = Modifier.tvFocusable(onClick = { showSourcePicker = true })) {
-                Text(OxigenStrings.get(currentAppLang, "change"), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            }
-        }
-        SettingsRow(
-            OxigenStrings.get(currentAppLang, "target_lang"),
-            localizedLanguageName(targetLang, currentAppLang),
+        Text(OxigenStrings.get(currentAppLang, "translation_engine"), fontWeight = FontWeight.Bold)
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(modifier = Modifier.tvFocusable(onClick = { showTargetPicker = true })) {
-                Text(OxigenStrings.get(currentAppLang, "change"), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            val normalizedConfig = editedProviderConfig.normalized()
+            val providers = buildList {
+                add(TranslationSource.AUTO to true)
+                if (mlKitAllowed) add(TranslationSource.MLKIT to true)
+                if (geminiNanoIncluded) {
+                    add(TranslationSource.GEMINI_NANO to geminiNanoAvailable)
+                }
+                add(TranslationSource.MY_MEMORY to true)
+                add(TranslationSource.MOZHI to normalizedConfig.isMozhiConfigured)
+                add(TranslationSource.LIBRE_TRANSLATE to normalizedConfig.isLibreTranslateConfigured)
+                add(TranslationSource.OLLAMA to normalizedConfig.isOllamaConfigured)
+                if (normalizedConfig.deepLAuthKey.isNotBlank() || ProviderAvailability.deepL) {
+                    add(TranslationSource.DEEPL to true)
+                }
+            }
+            providers.chunked(2).forEach { rowProviders ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().tvFocusRow(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    rowProviders.forEach { (source, enabled) ->
+                        TranslationEngineButton(
+                            source = source,
+                            selected = translationSource == source,
+                            enabled = enabled,
+                            modifier = Modifier.weight(1f),
+                            currentAppLang = currentAppLang,
+                            onClick = { onSourceChange(source) },
+                        )
+                    }
+                    if (rowProviders.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+
+            if (isTelevisionDevice(LocalContext.current)) {
+                Text(
+                    OxigenStrings.get(currentAppLang, "mlkit_tv_unavailable"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (geminiNanoIncluded) {
+                Text(
+                    OxigenStrings.get(currentAppLang, "gemini_nano_device_note"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            val selectedMayUseCloud = when (translationSource) {
+                TranslationSource.MLKIT,
+                TranslationSource.GEMINI_NANO -> false
+                TranslationSource.OLLAMA ->
+                    translationEndpointScope(normalizedConfig.ollamaBaseUrl) != TranslationEndpointScope.LOCAL
+                else -> translationSource.mayUseCloud
+            }
+            if (selectedMayUseCloud) {
+                Text(
+                    OxigenStrings.get(currentAppLang, "cloud_translation_privacy"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            // Eight text fields, each opening the TV keyboard: folded away until they are wanted.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tvFocusable(onClick = { showServers = !showServers })
+                    .padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    OxigenStrings.get(currentAppLang, "free_translation_servers"),
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    if (showServers) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                )
+            }
+            if (showServers) {
+                OutlinedTextField(
+                    value = libreUrl,
+                    onValueChange = { libreUrl = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(OxigenStrings.get(currentAppLang, "libretranslate_server_url")) },
+                    placeholder = { Text("http://192.168.1.10:5000") },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = libreKey,
+                    onValueChange = { libreKey = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(OxigenStrings.get(currentAppLang, "libretranslate_api_key")) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = mozhiUrl,
+                    onValueChange = { mozhiUrl = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(OxigenStrings.get(currentAppLang, "mozhi_server_url")) },
+                    placeholder = { Text(TranslationProviderConfig.DEFAULT_MOZHI_BASE_URL) },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = mozhiEngine,
+                    onValueChange = { mozhiEngine = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(OxigenStrings.get(currentAppLang, "mozhi_engine")) },
+                    placeholder = { Text(TranslationProviderConfig.DEFAULT_MOZHI_ENGINE) },
+                    supportingText = { Text("google / duckduckgo / mymemory / libretranslate / reverso / yandex / deepl") },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = deepLKey,
+                    onValueChange = { deepLKey = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(OxigenStrings.get(currentAppLang, "deepl_api_key")) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = ollamaUrl,
+                    onValueChange = { ollamaUrl = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(OxigenStrings.get(currentAppLang, "ollama_server_url")) },
+                    placeholder = { Text("http://192.168.1.10:11434") },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = ollamaModel,
+                    onValueChange = { ollamaModel = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(OxigenStrings.get(currentAppLang, "ollama_model")) },
+                    placeholder = { Text("qwen3:4b") },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = ollamaToken,
+                    onValueChange = { ollamaToken = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(OxigenStrings.get(currentAppLang, "optional_token")) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                )
+                Text(
+                    OxigenStrings.get(currentAppLang, "local_server_hint"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    onClick = { onTranslationProviderConfigChange(editedProviderConfig) },
+                    enabled = endpointFieldsValid,
+                    modifier = Modifier.fillMaxWidth().tvFocusOutline(),
+                ) {
+                    Text(OxigenStrings.get(currentAppLang, "save_translation_servers"))
+                }
+            }
+            if (!endpointFieldsValid) {
+                Text(
+                    OxigenStrings.get(currentAppLang, "invalid_server_url"),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
 
         if (showSourcePicker) LanguagePickerDialog(
             title = OxigenStrings.get(currentAppLang, "source_lang"),
             languages = listOf("auto") + availableLanguages,
+            selected = sourceLang,
             currentAppLang = currentAppLang,
             onDismiss = { showSourcePicker = false },
             onSelect = { onSourceLangChange(it); showSourcePicker = false },
@@ -675,6 +696,7 @@ fun TranslationSettingsContent(
         if (showTargetPicker) LanguagePickerDialog(
             title = OxigenStrings.get(currentAppLang, "target_lang"),
             languages = availableLanguages,
+            selected = targetLang,
             currentAppLang = currentAppLang,
             onDismiss = { showTargetPicker = false },
             onSelect = { onTargetLangChange(it); showTargetPicker = false },
@@ -753,8 +775,6 @@ fun SubtitleStyleContent(
     val colors = listOf(Color.White, Color.Yellow, Color.Cyan, Color.Green, Color.Red, Color.Magenta)
     val bgColors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.5f), Color.Black, Color.DarkGray.copy(alpha = 0.5f))
 
-    var activeSlider by remember { mutableStateOf<String?>(null) }
-
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -774,17 +794,15 @@ fun SubtitleStyleContent(
         // Font Size
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             val label = OxigenStrings.get(currentAppLang, "font_size_label")
-            val status = if (activeSlider == "font") OxigenStrings.get(currentAppLang, "adjusting_suffix") else ""
-            Text("$label: ${subtitleFontSize.toInt()} sp$status", modifier = Modifier.weight(1f))
+            Text("$label: ${subtitleFontSize.toInt()} sp", modifier = Modifier.weight(1f))
         }
 
         TvSlider(
             value = subtitleFontSize,
             onValueChange = onFontSizeChange,
             valueRange = 10f..100f,
-            isActive = activeSlider == "font",
             currentAppLang = currentAppLang,
-            onToggleActive = { activeSlider = if (activeSlider == "font") null else "font" }
+            step = 2f,
         )
 
         Spacer(modifier = Modifier.height(4.dp))
@@ -792,24 +810,76 @@ fun SubtitleStyleContent(
         // Vertical Offset
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             val offsetLabel = OxigenStrings.get(currentAppLang, "vertical_position")
-            val status = if (activeSlider == "offset") OxigenStrings.get(currentAppLang, "adjusting_suffix") else ""
-            Text("$offsetLabel: ${subtitleVerticalOffset.toInt()} dp$status", modifier = Modifier.weight(1f))
+            Text("$offsetLabel: ${subtitleVerticalOffset.toInt()} dp", modifier = Modifier.weight(1f))
         }
 
         TvSlider(
             value = subtitleVerticalOffset,
             onValueChange = onVerticalOffsetChange,
             valueRange = -60f..500f,
-            isActive = activeSlider == "offset",
             currentAppLang = currentAppLang,
-            onToggleActive = { activeSlider = if (activeSlider == "offset") null else "offset" }
+            step = 10f,
         )
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Presets rapide: ±5 s, ±1 s, ±500 ms, reset — disponibili mereu, fără a activa sliderul
+        Text(OxigenStrings.get(currentAppLang, "style_label"))
+        LazyRow(modifier = Modifier.tvFocusRow(), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+            items(items = colors, key = { it.toArgb() }) { color ->
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .semantics {
+                            contentDescription = accessibleColorName(color, currentAppLang)
+                            selected = subtitleColor == color
+                        }
+                        .tvFocusable(isCircle = true, isSelected = subtitleColor == color, onClick = { onColorChange(color) })
+                        .background(color, CircleShape)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(OxigenStrings.get(currentAppLang, "subtitle_background"))
+        LazyRow(modifier = Modifier.tvFocusRow(), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+            items(items = bgColors, key = { it.toArgb() }) { color ->
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .semantics {
+                            contentDescription = "${OxigenStrings.get(currentAppLang, "subtitle_background")}: ${accessibleColorName(color, currentAppLang)}"
+                            selected = subtitleBgColor == color
+                        }
+                        .tvFocusable(isCircle = true, isSelected = subtitleBgColor == color, onClick = { onBgColorChange(color) })
+                        .background(color, CircleShape)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(OxigenStrings.get(currentAppLang, "edge_style_label"))
+        Row(modifier = Modifier.tvFocusRow(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            listOf(
+                SubtitleEdgeStyle.NONE to "none",
+                SubtitleEdgeStyle.OUTLINE to "outline",
+                SubtitleEdgeStyle.SHADOW to "shadow",
+            ).forEach { (style, labelKey) ->
+                AutoSyncButton(
+                    label = OxigenStrings.get(currentAppLang, labelKey),
+                    onClick = { onEdgeStyleChange(style) },
+                    isPrimary = subtitleEdgeStyle == style,
+                    currentAppLang = currentAppLang,
+                )
+            }
+        }
+
+        // Last on the page: these rows stood between the size and the colours, and the panel
+        // in the top bar does the same with the film visible.
+        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+        Text(OxigenStrings.get(currentAppLang, "subtitle_sync_label"), fontWeight = FontWeight.Bold)
+        // Presets rapide: ±5 s, ±1 s, ±500 ms, reset — disponibili mereu
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().tvFocusRow(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -830,9 +900,7 @@ fun SubtitleStyleContent(
             value = subtitleSyncOffset.toFloat(),
             onValueChange = { onSyncOffsetChange(it.toLong()) },
             valueRange = -10000f..10000f,
-            isActive = activeSlider == "sync",
             currentAppLang = currentAppLang,
-            onToggleActive = { activeSlider = if (activeSlider == "sync") null else "sync" },
             step = 100f,
         )
 
@@ -840,7 +908,7 @@ fun SubtitleStyleContent(
 
         // Fine adjustment in 50 ms steps.
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().tvFocusRow(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -877,77 +945,16 @@ fun SubtitleStyleContent(
             isPrimary = true,
             currentAppLang = currentAppLang,
         )
-
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(OxigenStrings.get(currentAppLang, "style_label"))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-            items(items = colors, key = { it.toArgb() }) { color ->
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .semantics {
-                            contentDescription = accessibleColorName(color, currentAppLang)
-                            selected = subtitleColor == color
-                        }
-                        .tvFocusable(isCircle = true, isSelected = subtitleColor == color, onClick = { onColorChange(color) })
-                        .background(color, CircleShape)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(OxigenStrings.get(currentAppLang, "subtitle_background"))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-            items(items = bgColors, key = { it.toArgb() }) { color ->
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .semantics {
-                            contentDescription = "${OxigenStrings.get(currentAppLang, "subtitle_background")}: ${accessibleColorName(color, currentAppLang)}"
-                            selected = subtitleBgColor == color
-                        }
-                        .tvFocusable(isCircle = true, isSelected = subtitleBgColor == color, onClick = { onBgColorChange(color) })
-                        .background(color, CircleShape)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(OxigenStrings.get(currentAppLang, "edge_style_label"))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Button(
-                onClick = { onEdgeStyleChange(SubtitleEdgeStyle.NONE) },
-                modifier = Modifier.tvFocusable(isSelected = subtitleEdgeStyle == SubtitleEdgeStyle.NONE, onClick = { onEdgeStyleChange(SubtitleEdgeStyle.NONE) }),
-                enabled = true
-            ) {
-                Text(OxigenStrings.get(currentAppLang, "none"))
-            }
-            Button(
-                onClick = { onEdgeStyleChange(SubtitleEdgeStyle.OUTLINE) },
-                modifier = Modifier.tvFocusable(isSelected = subtitleEdgeStyle == SubtitleEdgeStyle.OUTLINE, onClick = { onEdgeStyleChange(SubtitleEdgeStyle.OUTLINE) }),
-                enabled = true
-            ) {
-                Text(OxigenStrings.get(currentAppLang, "outline"))
-            }
-            Button(
-                onClick = { onEdgeStyleChange(SubtitleEdgeStyle.SHADOW) },
-                modifier = Modifier.tvFocusable(isSelected = subtitleEdgeStyle == SubtitleEdgeStyle.SHADOW, onClick = { onEdgeStyleChange(SubtitleEdgeStyle.SHADOW) }),
-                enabled = true
-            ) {
-                Text(OxigenStrings.get(currentAppLang, "shadow"))
-            }
-        }
     }
 }
 
+/** Left and Right change the value as soon as the slider has focus; Up and Down move on. */
 @Composable
 fun TvSlider(
     value: Float,
     onValueChange: (Float) -> Unit,
     valueRange: ClosedFloatingPointRange<Float>,
-    isActive: Boolean,
     currentAppLang: String,
-    onToggleActive: () -> Unit,
     step: Float = (valueRange.endInclusive - valueRange.start) / 20f,
 ) {
     Box(
@@ -958,35 +965,25 @@ fun TvSlider(
                 progressBarRangeInfo = ProgressBarRangeInfo(value, valueRange)
                 stateDescription = String.format(java.util.Locale.US, "%.2f", value)
             }
-            .tvFocusable(
-                isSelected = isActive,
-                onClick = onToggleActive
-            )
             .onKeyEvent { keyEvent ->
-                if (isActive && keyEvent.type == KeyEventType.KeyDown) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
-                            onValueChange((value - step).coerceIn(valueRange))
-                            true
-                        }
-                        NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            onValueChange((value + step).coerceIn(valueRange))
-                            true
-                        }
-                        else -> false
-                    }
-                } else {
-                    false
+                if (keyEvent.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val direction = when (keyEvent.nativeKeyEvent.keyCode) {
+                    NativeKeyEvent.KEYCODE_DPAD_LEFT -> -1f
+                    NativeKeyEvent.KEYCODE_DPAD_RIGHT -> 1f
+                    else -> return@onKeyEvent false
                 }
+                onValueChange((value + direction * step).coerceIn(valueRange))
+                true
             }
+            .tvFocusable()
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         Slider(
             value = value,
             onValueChange = onValueChange,
             valueRange = valueRange,
-            enabled = isActive,
-            modifier = Modifier.fillMaxWidth()
+            // Touch only. The row above is the single D-pad stop.
+            modifier = Modifier.fillMaxWidth().focusProperties { canFocus = false },
         )
     }
 }
@@ -1158,10 +1155,17 @@ fun LanguageSettingsContent(
 }
 
 @Composable
-fun SettingsRow(title: String, sub: String, content: @Composable () -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Column(Modifier.weight(1f)) { Text(title, fontWeight = FontWeight.Bold); if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall) }
-        content()
+private fun SettingsChoiceRow(title: String, value: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Text(value, color = MaterialTheme.colorScheme.secondary)
+        Icon(Icons.Default.ChevronRight, null, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -1169,6 +1173,7 @@ fun SettingsRow(title: String, sub: String, content: @Composable () -> Unit) {
 fun LanguagePickerDialog(
     title: String,
     languages: List<String>,
+    selected: String,
     currentAppLang: String,
     onDismiss: () -> Unit,
     onSelect: (String) -> Unit,
@@ -1178,22 +1183,35 @@ fun LanguagePickerDialog(
             if (code == "auto") "" else localizedLanguageName(code, currentAppLang)
         }
     }
+    // Open at the current language instead of at the top of some sixty entries.
+    val selectedIndex = sortedLanguages.indexOf(selected).coerceAtLeast(0)
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex)
+    val selectedFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        withFrameNanos { }
+        runCatching { selectedFocus.requestFocus() }
+    }
     FastDialog(onDismiss = onDismiss) {
         OxigenCard(modifier = Modifier.standardDialogCardSize()) {
             Column(modifier = Modifier.padding(8.dp)) {
                 Text(title, style = MaterialTheme.typography.headlineSmall)
-                LazyColumn(Modifier.weight(1f)) {
+                LazyColumn(Modifier.weight(1f), state = listState) {
                     items(items = sortedLanguages, key = { it }) { lang ->
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .tvFocusable(onClick = { onSelect(lang) })
+                                .tvFocusable(
+                                    focusRequester = selectedFocus.takeIf { lang == sortedLanguages[selectedIndex] },
+                                    isSelected = lang == selected,
+                                    onClick = { onSelect(lang) },
+                                )
                                 .padding(16.dp),
                         ) {
                             Text(
                                 if (lang == "auto") OxigenStrings.get(currentAppLang, "automatic_track")
                                 else localizedLanguageName(lang, currentAppLang),
-                                color = Color.White,
+                                color = if (lang == selected) MaterialTheme.colorScheme.secondary else Color.White,
                             )
                         }
                     }

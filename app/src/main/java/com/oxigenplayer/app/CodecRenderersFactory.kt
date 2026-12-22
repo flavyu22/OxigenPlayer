@@ -2,9 +2,12 @@
 package com.oxigenplayer.app
 
 import android.content.Context
+import android.os.Looper
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.text.TextOutput
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FFmpegOnlyRenderersFactory
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegLibrary
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
@@ -17,7 +20,8 @@ import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
  * on devices that advertise a codec they cannot actually run.
  *
  * Both factories route their audio sink through [DelayedAudioSink] so the audio delay /
- * lip-sync setting applies to hardware and software decoding alike.
+ * lip-sync setting applies to hardware and software decoding alike, and their text renderers
+ * through [ShiftedTextRenderer] so the subtitle sync works for the film's own tracks too.
  */
 @UnstableApi
 internal object CodecRenderersFactory {
@@ -26,6 +30,18 @@ internal object CodecRenderersFactory {
     val softwareDecodersAvailable: Boolean get() = FfmpegLibrary.isAvailable()
 
     fun create(context: Context): DefaultRenderersFactory = object : NextRenderersFactory(context) {
+        override fun buildTextRenderers(
+            context: Context,
+            output: TextOutput,
+            outputLooper: Looper,
+            extensionRendererMode: Int,
+            out: ArrayList<Renderer>,
+        ) {
+            val own = ArrayList<Renderer>()
+            super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, own)
+            own.mapTo(out) { ShiftedTextRenderer(it) }
+        }
+
         override fun buildAudioSink(
             context: Context,
             enableFloatOutput: Boolean,
@@ -46,6 +62,18 @@ internal object CodecRenderersFactory {
      */
     fun createSoftwareFirst(context: Context): DefaultRenderersFactory =
         object : FFmpegOnlyRenderersFactory(context) {
+            override fun buildTextRenderers(
+                context: Context,
+                output: TextOutput,
+                outputLooper: Looper,
+                extensionRendererMode: Int,
+                out: ArrayList<Renderer>,
+            ) {
+                val own = ArrayList<Renderer>()
+                super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, own)
+                own.mapTo(out) { ShiftedTextRenderer(it) }
+            }
+
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,

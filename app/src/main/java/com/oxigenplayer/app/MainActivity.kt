@@ -80,6 +80,7 @@ import androidx.media3.session.SessionToken
 import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
 import androidx.media3.ui.SubtitleView
+import com.oxigenplayer.app.ui.ContinueWatchingRow
 import com.oxigenplayer.app.ui.PlayerDialogActions
 import com.oxigenplayer.app.ui.PlayerDialogState
 import com.oxigenplayer.app.ui.PlayerDialogsOverlay
@@ -97,6 +98,7 @@ class MainActivity : ComponentActivity() {
     private val playerViewModel: PlayerViewModel by viewModels()
     private var pipModeListener: ((Boolean) -> Unit)? = null
     internal var stopPlaybackOnExit: (() -> Unit)? = null
+    internal var refreshPlaybackSnapshot: (() -> Unit)? = null
     private var isPlaybackActive: Boolean = false
     private var pipSourceRect: Rect = Rect()
     private var pipAspectRatio: Float? = null
@@ -186,62 +188,83 @@ class MainActivity : ComponentActivity() {
 
     private fun setupBackPressHandler() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            private var backPressCount = 0
-            private var lastBackTime = 0L
+            private val exitGuard = DoubleBackExitGuard()
+            private var exitHint: Toast? = null
 
             override fun handleOnBackPressed() {
                 val state = playerViewModel.uiState.value
                 if (state.activeDialog != null) {
+                    exitGuard.reset()
                     playerViewModel.dismissDialog()
                     return
                 }
                 if (playerViewModel.subtitleSyncState.value.isAdjusting) {
+                    exitGuard.reset()
                     playerViewModel.closeSubtitleSync()
                     return
                 }
-                if (state.hasMedia && (state.showControls || state.showOnlyTopBar ||
-                        state.showOnlyBottomBar || state.showOnlyPlayButton)) {
-                    playerViewModel.hideControls()
+
+                val isTelevision = isTelevisionDevice(this@MainActivity)
+                val controlsVisible = state.hasMedia && (state.showControls || state.showOnlyTopBar ||
+                    state.showOnlyBottomBar || state.showOnlyPlayButton)
+                // The press that hides the controls is already the first of the two, and the second
+                // one exits even if a state change has brought the controls back in the meantime.
+                val confirmed = exitGuard.onBackPressed(android.os.SystemClock.elapsedRealtime())
+                if (confirmed || (isTelevision && !controlsVisible)) {
+                    exitHint?.cancel()
+                    closeApp(isTelevision)
                     return
                 }
-                if (isTelevisionDevice(this@MainActivity)) {
-                    playerViewModel.persistPlaybackPosition(force = true)
-                    stopPlaybackOnExit?.invoke()
-                    stopService(Intent(this@MainActivity, PlaybackService::class.java))
-                    finish()
-                    return
-                }
-                val currentTime = android.os.SystemClock.elapsedRealtime()
-                if (currentTime - lastBackTime > 2000) {
-                    backPressCount = 0
-                }
 
-                backPressCount++
-                lastBackTime = currentTime
-
-                val language = preferences.getAppLanguage()
-                when (backPressCount) {
-                    1 -> {
-                        Toast.makeText(
-                            this@MainActivity,
-                            OxigenStrings.get(language, "press_back_again"),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                    2 -> {
-                        Toast.makeText(
-                            this@MainActivity,
-                            OxigenStrings.get(language, "press_again_to_close_total"),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                    else -> {
-                        stopService(Intent(this@MainActivity, PlaybackService::class.java))
-                        finishAndRemoveTask()
-                    }
-                }
+                if (controlsVisible) playerViewModel.hideControls()
+                exitHint?.cancel()
+                exitHint = Toast.makeText(
+                    this@MainActivity,
+                    OxigenStrings.get(preferences.getAppLanguage(), "press_back_again"),
+                    Toast.LENGTH_SHORT,
+                ).also { it.show() }
             }
         })
+    }
+
+    private fun closeApp(isTelevision: Boolean) {
+        // The player is released below, so the last position is read first.
+        refreshPlaybackSnapshot?.invoke()
+        playerViewModel.persistPlaybackPosition(force = true)
+        updateExternalResult()
+        stopPlaybackOnExit?.invoke()
+        stopService(Intent(this, PlaybackService::class.java))
+        // Opened inside another app's task, only the player may close, never that app.
+        if (isTelevision || !isTaskRoot || externalResultRequested) finish() else finishAndRemoveTask()
+    }
+
+    private val externalResultRequested: Boolean
+        get() = playerViewModel.externalPlayback?.request?.returnResult == true
+
+    /** The only place that answers a calling app. Every exit goes through [closeApp]. */
+    private fun updateExternalResult() {
+        val tracker = playerViewModel.externalPlayback?.takeIf { it.request.returnResult } ?: return
+        val result = tracker.result()
+        if (result == null) {
+            setResult(RESULT_CANCELED)
+            return
+        }
+        val answer = Intent().setData(Uri.parse(tracker.request.mediaUri))
+            .putExtra(ExternalPlaybackResult.EXTRA_END_BY, result.endBy)
+        result.positionMs?.let { answer.putExtra(ExternalPlaybackRequest.EXTRA_POSITION, it) }
+        result.durationMs?.let { answer.putExtra(ExternalPlaybackResult.EXTRA_DURATION, it) }
+        setResult(RESULT_OK, answer)
+    }
+
+    override fun onPause() {
+        refreshPlaybackSnapshot?.invoke()
+        updateExternalResult()
+        super.onPause()
+    }
+
+    /** The calling app is waiting for its answer, so its video closes the player when it ends. */
+    internal fun closeAfterExternalPlaybackEnded() {
+        if (!isFinishing && externalResultRequested) closeApp(isTelevisionDevice(this))
     }
 
     override fun onResume() {
@@ -273,10 +296,26 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        if (intent != null && WatchHistoryStore.isResumeIntent(intent)) {
+            // Only an id travels in this intent, so it can open nothing but an item already in the list.
+            intent.action = null
+            playerViewModel.setExternalPlayback(null)
+            (application as OxigenApp).watchHistory.find(WatchHistoryStore.entryIdOf(intent))
+                ?.let(playerViewModel::resumeFromHistory)
+            return
+        }
         if (intent?.action != Intent.ACTION_VIEW) return
         val request = validateExternalPlaybackIntent(intent)
         // Do not retain an ACTION_VIEW that could be replayed by a later recreation.
         intent.action = null
+        playerViewModel.setExternalPlayback(
+            request?.let { media ->
+                @Suppress("DEPRECATION") // The typed getters cannot accept both Int and Long.
+                ExternalPlaybackRequest.read(media.uri.toString()) { key ->
+                    runCatching { intent.extras?.get(key) }.getOrNull()
+                }
+            },
+        )
         if (request == null) {
             val language = preferences.getAppLanguage()
             Toast.makeText(
@@ -411,6 +450,9 @@ class MainActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         pipModeListener?.invoke(isInPictureInPictureMode)
+        // Closing the small window stops the activity first; expanding it does not.
+        val dismissed = !isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        if (dismissed && externalResultRequested) closeApp(isTelevisionDevice(this))
     }
 }
 
@@ -805,7 +847,13 @@ fun VideoPlayerScreen(
             currentPlayer?.pause()
             currentPlayer?.stop()
         }
-        onDispose { activity?.stopPlaybackOnExit = null }
+        activity?.refreshPlaybackSnapshot = {
+            currentPlayer?.let { vm.onPlaybackSnapshot(it.toPlaybackSnapshot()) }
+        }
+        onDispose {
+            activity?.stopPlaybackOnExit = null
+            activity?.refreshPlaybackSnapshot = null
+        }
     }
     var internalBitmapCues by remember { mutableStateOf<List<Cue>>(emptyList()) }
 
@@ -903,6 +951,10 @@ fun VideoPlayerScreen(
     val mediaButtonFocus = remember { FocusRequester() }
     val playButtonFocus = remember { FocusRequester() }
     val sliderFocus = remember { FocusRequester() }
+    val continueWatchingFocus = remember { FocusRequester() }
+    val watchHistory = remember(context) { (context.applicationContext as OxigenApp).watchHistory }
+    val watchHistoryEntries by watchHistory.entries.collectLifecycleAware()
+    val showContinueWatching = !uiState.hasMedia && watchHistoryEntries.isNotEmpty()
     var resumeFocusRevision by remember { mutableIntStateOf(0) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -963,6 +1015,8 @@ fun VideoPlayerScreen(
         uiState.showOnlyBottomBar,
         uiState.showOnlyPlayButton,
         uiState.hasMedia,
+        // Also re-runs when a card is removed: the focused one may be the card that went away.
+        watchHistoryEntries.size,
         uiState.isSeekable,
         uiState.duration > 0L,
         uiState.lockedMode,
@@ -980,6 +1034,7 @@ fun VideoPlayerScreen(
         }
 
         when {
+            showContinueWatching && televisionMode -> continueWatchingFocus.requestFocus()
             !uiState.hasMedia -> mediaButtonFocus.requestFocus()
             uiState.showOnlyTopBar -> topBarFocus.requestFocus()
             uiState.showOnlyBottomBar && uiState.isSeekable && uiState.duration > 0L -> {
@@ -1020,6 +1075,14 @@ fun VideoPlayerScreen(
         val resumePosition = vm.resumePositionFor(uri)
         internalBitmapCues = emptyList()
         vm.beginMediaLoad(uri)
+        // An external file turns the film's own subtitles off. It belonged to the previous title.
+        if (vm.subtitleState.value.useExternal && vm.subtitleEngine.getAllSubtitles().isEmpty()) {
+            p.trackSelectionParameters = p.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .build()
+        }
 
         p.setMediaItem(
             MediaItem.Builder()
@@ -1029,6 +1092,11 @@ fun VideoPlayerScreen(
                     MediaMetadata.Builder()
                         .setTitle(mediaTitle)
                         .setArtist("Oxigen Player")
+                        .setExtras(
+                            Bundle().apply {
+                                putString(PlaybackService.EXTRA_MEDIA_MIME_TYPE, selectedMediaMimeType)
+                            },
+                        )
                         .build()
                 )
                 .apply {
@@ -1081,6 +1149,15 @@ fun VideoPlayerScreen(
 
     val latestOnPlaybackActiveChanged by rememberUpdatedState(onPlaybackActiveChanged)
     val latestOnVideoAspectRatioChanged by rememberUpdatedState(onVideoAspectRatioChanged)
+    val automaticSubtitleLanguages = automaticSubtitleLanguages(
+        translationEnabled = subtitleState.isTranslationEnabled,
+        sourceLanguage = subtitleState.sourceLang,
+        targetLanguage = subtitleState.targetLang,
+    )
+    LaunchedEffect(currentPlayer, automaticSubtitleLanguages) {
+        currentPlayer?.let { applyAutomaticSubtitleLanguages(it, automaticSubtitleLanguages) }
+    }
+
     DisposableEffect(currentPlayer) {
         val p = currentPlayer ?: return@DisposableEffect onDispose {}
         // Torrent-backed HTTP sources (TorrServer and friends) stall while pieces download,
@@ -1089,14 +1166,35 @@ fun VideoPlayerScreen(
         var sourceRecoveryAttempts = 0
         fun publishSnapshot() {
             val snapshot = p.toPlaybackSnapshot()
+            if (vm.externalPlayback?.startsPastEnd(snapshot) == true) {
+                p.seekTo(0L)
+                return
+            }
             if (snapshot.phase == PlaybackPhase.READY) sourceRecoveryAttempts = 0
             snapshot.mediaUri?.let(vm::adoptSessionMedia)
             vm.onPlaybackSnapshot(snapshot)
             latestOnPlaybackActiveChanged(snapshot.shouldKeepScreenOn)
+            if (snapshot.phase == PlaybackPhase.ENDED && vm.externalPlayback?.completed == true &&
+                snapshot.mediaUri == vm.externalPlayback?.request?.mediaUri
+            ) {
+                (context as? MainActivity)?.closeAfterExternalPlaybackEnded()
+            }
             videoAspectRatio = snapshot.displayAspectRatio()
             latestOnVideoAspectRatioChanged(snapshot.displayAspectRatio())
         }
+        fun publishSubtitleTrack(tracks: Tracks) {
+            val groups = tracks.groups
+            val groupIndex = groups.indexOfFirst { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
+            val group = groups.getOrNull(groupIndex) ?: return
+            val index = (0 until group.length).firstOrNull(group::isTrackSelected) ?: return
+            vm.subtitleEngine.onEmbeddedTrackSelected(
+                key = "${groupIndex}_${group.mediaTrackGroup.id}_$index",
+                language = group.getTrackFormat(index).language,
+            )
+        }
         val listener = object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) = publishSubtitleTrack(tracks)
+
             override fun onCues(cueGroup: CueGroup) {
                 internalBitmapCues = cueGroup.cues.filter { it.bitmap != null }
                 val text = cueGroup.cues
@@ -1142,6 +1240,7 @@ fun VideoPlayerScreen(
                 "state=${p.playbackState} item=${p.mediaItemCount}",
         )
         p.addListener(listener)
+        publishSubtitleTrack(p.currentTracks)
         publishSnapshot()
         onDispose {
             Log.i(VIDEO_TRACE_TAG, "activity detached from player @${System.identityHashCode(p)}")
@@ -1222,7 +1321,11 @@ fun VideoPlayerScreen(
                 if (state.activeDialog == null && keyCode != KeyEvent.KEYCODE_BACK) {
                     vm.startHideTimer()
                 }
-                if (state.activeDialog == null && state.isSeekable &&
+                val isHeldOk = event.nativeKeyEvent.repeatCount > 0 &&
+                    (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)
+                // A long press removes a title and focus moves on while OK is still held. Without
+                // this, letting go also pressed whatever had just received focus.
+                if (isHeldOk) true else if (state.activeDialog == null && state.isSeekable &&
                     state.lockedMode == LockedMode.BOTTOM_BAR_ONLY) {
                     if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                         vm.onSeekEvent(-TV_REMOTE_SEEK_STEP_MS)
@@ -1326,7 +1429,9 @@ fun VideoPlayerScreen(
             )
         }
 
-        if (!subtitleState.useExternal && subtitleState.isVisible && internalBitmapCues.isNotEmpty()) {
+        // Same rule as for text cues: embedded pictures show until an external file replaces them.
+        val embeddedCuesShown = !subtitleState.useExternal || vm.subtitleEngine.getAllSubtitles().isEmpty()
+        if (embeddedCuesShown && subtitleState.isVisible && internalBitmapCues.isNotEmpty()) {
             AndroidView(
                 factory = { viewContext ->
                     SubtitleView(viewContext).apply {
@@ -1361,10 +1466,13 @@ fun VideoPlayerScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(error, color = MaterialTheme.colorScheme.onErrorContainer)
-                    Button(onClick = {
-                        controllerConnectionError = null
-                        controllerGeneration++
-                    }) {
+                    Button(
+                        onClick = {
+                            controllerConnectionError = null
+                            controllerGeneration++
+                        },
+                        modifier = Modifier.tvFocusOutline(),
+                    ) {
                         Text(OxigenStrings.get(appLang, "retry"))
                     }
                 }
@@ -1404,6 +1512,7 @@ fun VideoPlayerScreen(
                 currentTime = currentTime.value,
                 appLang = appLang,
                 isSubtitleVisible = subtitleState.isVisible,
+                isMediaLoaded = uiState.hasMedia,
                 topBarFocusRequester = topBarFocus,
                 mediaButtonFocusRequester = mediaButtonFocus,
                 onToggleSubtitle = { vm.updateSubtitleVisibility(!subtitleState.isVisible) },
@@ -1417,7 +1526,9 @@ fun VideoPlayerScreen(
             )
 
             PlayerCenterControls(
-                isVisible = !isOtherUiVisible && (uiState.showControls || uiState.showOnlyPlayButton),
+                // With nothing loaded the button is disabled; give its space to the history.
+                isVisible = !isOtherUiVisible && !showContinueWatching &&
+                    (uiState.showControls || uiState.showOnlyPlayButton),
                 isPlaying = uiState.playWhenReady &&
                     (uiState.playbackPhase == PlaybackPhase.BUFFERING || uiState.playbackPhase == PlaybackPhase.READY),
                 isMediaSelected = uiState.hasMedia || currentVideoUri != null,
@@ -1428,6 +1539,27 @@ fun VideoPlayerScreen(
                 },
                 modifier = Modifier.align(Alignment.Center)
             )
+
+            if (showContinueWatching && !isOtherUiVisible) {
+                ContinueWatchingRow(
+                    entries = watchHistoryEntries,
+                    appLang = appLang,
+                    firstCardFocus = continueWatchingFocus,
+                    onResume = vm::resumeFromHistory,
+                    onRemove = { entry ->
+                        watchHistory.remove(entry)
+                        watchHistory.publishToHomeScreen()
+                    },
+                    onClear = {
+                        watchHistory.clear()
+                        watchHistory.publishToHomeScreen()
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 16.dp),
+                )
+            }
 
             PlayerBottomBar(
                 isVisible = !isOtherUiVisible &&
@@ -1475,12 +1607,12 @@ fun VideoPlayerScreen(
                     onMarkSubtitle = { vm.markAutoSyncSubtitle(livePosition()) },
                     onApplyAutoSync = { vm.applyAutoSync() },
                     onCancelAutoSync = { vm.cancelAutoSync() },
-                    // Bottom-right, just above the timeline, so it never covers the centre
-                    // play button.
+                    // Top-right, below the top bar: beside the centre play button and above the
+                    // subtitle, which used to be drawn over the panel's buttons.
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
+                        .align(Alignment.TopEnd)
                         .navigationBarsPadding()
-                        .padding(end = 32.dp, bottom = 112.dp),
+                        .padding(end = 32.dp, top = 80.dp),
                 )
             }
 
@@ -1846,7 +1978,9 @@ fun VideoPlayerScreen(
                 externalSubtitles = vm.subtitleEngine.getAllSubtitles(),
                 translatedMapSize = translatedCount,
                 isTranslatingAll = isTranslatingAll,
-                useExternalSubtitles = subtitleState.useExternal,
+                // Without a loaded file the film's own subtitles are the ones on screen.
+                useExternalSubtitles = subtitleState.useExternal &&
+                    vm.subtitleEngine.getAllSubtitles().isNotEmpty(),
                 currentVideoUri = currentVideoUri,
                 autoSyncState = autoSyncState,
                 subtitleSyncState = subtitleSyncState,
@@ -1915,21 +2049,17 @@ private fun handleGlobalKeyEvent(
 
     return when (keyCode) {
         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-            when {
-                isIdle -> false
-                !isAnyVisible -> {
+            if (isIdle) {
+                false
+            } else {
+                // OK always means play/pause; Up and Down bring up the controls without pausing.
+                togglePlayback(player)
+                if (!isAnyVisible || lockedMode != LockedMode.NONE) {
                     vm.showControlsTemporarily(all = true)
-                    true
-                }
-                lockedMode != LockedMode.NONE -> {
-                    vm.showControlsTemporarily(all = true)
-                    true
-                }
-                else -> {
-                    togglePlayback(player)
+                } else {
                     vm.startHideTimer()
-                    true
                 }
+                true
             }
         }
         KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -1981,6 +2111,11 @@ private fun handleGlobalKeyEvent(
                 true
             } else if (isIdle) {
                 false
+            } else if (!isAnyVisible) {
+                // The timeline takes focus, so Left and Right seek at once. A live stream has none.
+                val hasTimeline = uiState.isSeekable && uiState.duration > 0L
+                vm.showControlsTemporarily(bottom = hasTimeline, all = !hasTimeline)
+                true
             } else if (lockedMode == LockedMode.TOP_BAR_ONLY) {
                 vm.showControlsTemporarily(all = true)
                 true
@@ -2019,8 +2154,10 @@ private val VIDEO_MIME_TYPES = arrayOf(
 
 private val SUBTITLE_MIME_TYPES = arrayOf(
     "application/x-subrip",
-    "text/plain",
+    "application/ttml+xml",
     "text/*",
+    // Many file providers report .ass, .ssa, .smi and even .srt like this. The parser decides.
+    "application/octet-stream",
 )
 
 internal fun validateExternalRemotePlaybackIntent(intent: Intent): ExternalMediaRequest? {
@@ -2083,11 +2220,12 @@ private fun Context.replacePersistedVideoPermission(uri: Uri, canPersist: Boolea
     val isContentUri = uri.scheme.equals("content", ignoreCase = true)
 
     // Migrate installations of older versions by releasing every durable document
-    // grant except the currently selected video. Subtitle files are consumed eagerly
-    // and never need a durable grant.
+    // grant except the currently selected video and the titles in "Continue watching".
+    // Subtitle files are consumed eagerly and never need a durable grant.
     val retainedUri = uri.takeIf { isContentUri && canPersist }
+    val history = (applicationContext as OxigenApp).watchHistory
     contentResolver.persistedUriPermissions
-        .filter { permission -> permission.uri != retainedUri }
+        .filter { permission -> permission.uri != retainedUri && !history.contains(permission.uri) }
         .forEach { permission ->
             var flags = 0
             if (permission.isReadPermission) flags = flags or Intent.FLAG_GRANT_READ_URI_PERMISSION

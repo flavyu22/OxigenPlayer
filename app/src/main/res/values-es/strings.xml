@@ -49,7 +49,7 @@
     <string name="video_label">Vídeo</string>
     <string name="settings_label">Ajustes</string>
     <string name="online_search">Búsqueda en línea</string>
-    <string name="online_search_privacy">El título solo se envía a proveedores externos después de pulsar Buscar.</string>
+    <string name="online_search_privacy">El título se envía a proveedores externos al abrir esta búsqueda o pulsar Buscar.</string>
     <string name="voice_search">Búsqueda por voz</string>
     <string name="search">Buscar</string>
     <string name="movie_name_placeholder">Nombre de la película…</string>
@@ -102,6 +102,7 @@
     <string name="voice_search_unavailable">La búsqueda por voz no está disponible.</string>
     <string name="subtitle_processing_error">Error al procesar los subtítulos.</string>
     <string name="download_failed">La descarga ha fallado.</string>
+    <string name="subtitle_rar_unsupported">Este subtítulo está en un archivo RAR, que la aplicación no puede abrir. Prueba otro resultado.</string>
     <string name="login_success">¡Inicio de sesión correcto!</string>
     <string name="enter_credentials">Introduce el usuario y la contraseña</string>
     <string name="invalid_credentials">Credenciales incorrectas o error del servidor</string>
@@ -109,11 +110,10 @@
     <string name="sign_out">Cerrar sesión</string>
     <string name="save_translated_subtitle">Guardar subtítulos traducidos</string>
     <string name="translated_progress">%1$d / %2$d traducidos</string>
-    <string name="adjusting_suffix"> (Ajustando)</string>
     <string name="vertical_position">Posición vertical</string>
     <string name="playback_settings">Ajustes de reproducción</string>
     <string name="playback_speed">Velocidad de reproducción: %s</string>
-    <string name="playback_speed_help">Ajusta la velocidad entre 0,5x y 2,0x (pulsa OK para activar el control)</string>
+    <string name="playback_speed_help">Ajusta la velocidad entre 0,5x y 2,0x (Izquierda/Derecha)</string>
     <string name="video_quality_profile">Perfil de calidad de vídeo</string>
     <string name="quality_auto">Automático</string>
     <string name="quality_uhd_4k">4K UHD</string>
@@ -167,7 +167,6 @@
     <string name="save_translation_servers">Guardar servidores</string>
     <string name="invalid_server_url">La dirección del servidor no es válida o usa HTTP fuera de la red local.</string>
     <string name="press_back_again">Pulsa Atrás otra vez para salir</string>
-    <string name="press_again_to_close_total">Pulsa de nuevo para cerrar completamente</string>
     <string name="external_media_not_allowed">La fuente multimedia externa no está permitida</string>
     <string name="session_only_access">El acceso al archivo solo está disponible durante esta sesión</string>
     <string name="video_picker_unavailable">El selector de vídeo no está disponible en este dispositivo</string>
@@ -239,4 +238,10 @@
     <string name="error_network">Problema de red. Comprueba la conexión y la dirección del servidor.</string>
     <string name="error_unsupported_format">Este formato de archivo no es compatible o el archivo está dañado.</string>
     <string name="error_decoder">El dispositivo no pudo decodificar el vídeo o el audio.</string>
+    <string name="continue_watching">Seguir viendo</string>
+    <string name="continue_watching_remaining">Quedan %s</string>
+    <string name="continue_watching_hint">Mantén pulsado un título para quitarlo</string>
+    <string name="continue_watching_remove">Quitar de la lista</string>
+    <string name="continue_watching_clear">Vaciar lista</string>
+    <string name="continue_watching_clear_confirm">Pulsa otra vez para vaciar</string>
 </resources>

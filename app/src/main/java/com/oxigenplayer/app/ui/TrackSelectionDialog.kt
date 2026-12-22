@@ -50,6 +50,7 @@ fun TrackSelectionDialog(
     currentAppLang: String,
     useExternalSubtitles: Boolean,
     onUseExternalSubtitlesChange: (Boolean) -> Unit,
+    hasExternalSubtitles: Boolean,
     onPickExternalSubtitles: () -> Unit,
 ) {
     var tracks by remember(player) { mutableStateOf(player.currentTracks) }
@@ -120,13 +121,18 @@ fun TrackSelectionDialog(
                             modifier = Modifier.tvFocusable(
                                 focusRequester = switchFocusRequester,
                                 isSelected = useExternalSubtitles,
-                                scaleAmount = 1.02f,
                                 onClick = {
-                                    val enableExternal = !useExternalSubtitles
-                                    onUseExternalSubtitlesChange(enableExternal)
-                                    // Prevent Media3 and the app overlay from rendering two subtitle
-                                    // tracks simultaneously.
-                                    setTextTracksDisabled(enableExternal)
+                                    if (!hasExternalSubtitles) {
+                                        // Nothing to switch on yet: turning the film's own
+                                        // subtitles off here left the screen without any.
+                                        onPickExternalSubtitles()
+                                    } else {
+                                        val enableExternal = !useExternalSubtitles
+                                        onUseExternalSubtitlesChange(enableExternal)
+                                        // Prevent Media3 and the app overlay from rendering two
+                                        // subtitle tracks simultaneously.
+                                        setTextTracksDisabled(enableExternal)
+                                    }
                                 },
                             ),
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -149,7 +155,6 @@ fun TrackSelectionDialog(
                                 )
                             },
                             modifier = Modifier.tvFocusable(
-                                scaleAmount = 1.02f,
                                 onClick = onPickExternalSubtitles,
                             ),
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -159,6 +164,111 @@ fun TrackSelectionDialog(
                     val videoGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
                     val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
                     val subtitleGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+
+                    // Every track usually sits in its own group: number them across groups.
+                    val audioOffsets = audioGroups.runningFold(0) { total, group -> total + group.length }
+                    val subtitleOffsets = subtitleGroups.runningFold(0) { total, group -> total + group.length }
+
+                    // By how often they are changed: subtitles, sound, picture.
+                    if (subtitleGroups.isNotEmpty() || useExternalSubtitles) {
+                        item(key = "subtitle_header") { TrackHeader(currentAppLang, "subtitles_label") }
+                        item(key = "subtitle_auto") {
+                            TrackRow(
+                                label = OxigenStrings.get(currentAppLang, "automatic_track"),
+                                selected = !useExternalSubtitles &&
+                                    C.TRACK_TYPE_TEXT !in parameters.disabledTrackTypes &&
+                                    parameters.overrides.values.none { it.type == C.TRACK_TYPE_TEXT },
+                                onClick = {
+                                    onUseExternalSubtitlesChange(false)
+                                    player.trackSelectionParameters = player.trackSelectionParameters
+                                        .buildUpon()
+                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                        .build()
+                                    onDismiss()
+                                },
+                            )
+                        }
+                        item(key = "subtitle_disabled") {
+                            TrackRow(
+                                label = OxigenStrings.get(currentAppLang, "disable_subtitles"),
+                                selected = !useExternalSubtitles &&
+                                    C.TRACK_TYPE_TEXT in parameters.disabledTrackTypes,
+                                onClick = {
+                                    onUseExternalSubtitlesChange(false)
+                                    setTextTracksDisabled(true)
+                                    onDismiss()
+                                },
+                            )
+                        }
+                        subtitleGroups.forEachIndexed { groupIndex, group ->
+                            items(
+                                items = (0 until group.mediaTrackGroup.length).toList(),
+                                key = { i -> "subtitle_${groupIndex}_$i" },
+                            ) { index ->
+                                TrackRow(
+                                    label = genericTrackLabel(
+                                        format = group.mediaTrackGroup.getFormat(index),
+                                        index = subtitleOffsets[groupIndex] + index,
+                                        appLang = currentAppLang,
+                                    ),
+                                    selected = group.isTrackSelected(index) && !useExternalSubtitles,
+                                    onClick = {
+                                        onUseExternalSubtitlesChange(false)
+                                        player.trackSelectionParameters = player.trackSelectionParameters
+                                            .buildUpon()
+                                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                            .setOverrideForType(
+                                                TrackSelectionOverride(group.mediaTrackGroup, index),
+                                            )
+                                            .build()
+                                        onDismiss()
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    if (audioGroups.isNotEmpty()) {
+                        item(key = "audio_header") { TrackHeader(currentAppLang, "audio_label") }
+                        item(key = "audio_auto") {
+                            TrackRow(
+                                label = OxigenStrings.get(currentAppLang, "automatic_track"),
+                                selected = parameters.overrides.values.none { it.type == C.TRACK_TYPE_AUDIO },
+                                onClick = {
+                                    player.trackSelectionParameters = player.trackSelectionParameters
+                                        .buildUpon()
+                                        .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                        .build()
+                                    onDismiss()
+                                },
+                            )
+                        }
+                        audioGroups.forEachIndexed { groupIndex, group ->
+                            items(
+                                items = (0 until group.mediaTrackGroup.length).toList(),
+                                key = { i -> "audio_${groupIndex}_$i" },
+                            ) { index ->
+                                TrackRow(
+                                    label = genericTrackLabel(
+                                        format = group.mediaTrackGroup.getFormat(index),
+                                        index = audioOffsets[groupIndex] + index,
+                                        appLang = currentAppLang,
+                                    ),
+                                    selected = group.isTrackSelected(index),
+                                    onClick = {
+                                        player.trackSelectionParameters = player.trackSelectionParameters
+                                            .buildUpon()
+                                            .setOverrideForType(
+                                                TrackSelectionOverride(group.mediaTrackGroup, index),
+                                            )
+                                            .build()
+                                        onDismiss()
+                                    },
+                                )
+                            }
+                        }
+                    }
 
                     if (videoGroups.isNotEmpty()) {
                         item(key = "video_header") { TrackHeader(currentAppLang, "video_label") }
@@ -200,113 +310,13 @@ fun TrackSelectionDialog(
                             }
                         }
                     }
-
-                    if (audioGroups.isNotEmpty()) {
-                        item(key = "audio_header") { TrackHeader(currentAppLang, "audio_label") }
-                        item(key = "audio_auto") {
-                            TrackRow(
-                                label = OxigenStrings.get(currentAppLang, "automatic_track"),
-                                selected = parameters.overrides.values.none { it.type == C.TRACK_TYPE_AUDIO },
-                                onClick = {
-                                    player.trackSelectionParameters = player.trackSelectionParameters
-                                        .buildUpon()
-                                        .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                                        .build()
-                                    onDismiss()
-                                },
-                            )
-                        }
-                        audioGroups.forEachIndexed { groupIndex, group ->
-                            items(
-                                items = (0 until group.mediaTrackGroup.length).toList(),
-                                key = { i -> "audio_${groupIndex}_$i" },
-                            ) { index ->
-                                TrackRow(
-                                    label = genericTrackLabel(
-                                        format = group.mediaTrackGroup.getFormat(index),
-                                        index = index,
-                                        appLang = currentAppLang,
-                                    ),
-                                    selected = group.isTrackSelected(index),
-                                    onClick = {
-                                        player.trackSelectionParameters = player.trackSelectionParameters
-                                            .buildUpon()
-                                            .setOverrideForType(
-                                                TrackSelectionOverride(group.mediaTrackGroup, index),
-                                            )
-                                            .build()
-                                        onDismiss()
-                                    },
-                                )
-                            }
-                        }
-                    }
-
-                    if (subtitleGroups.isNotEmpty() || useExternalSubtitles) {
-                        item(key = "subtitle_header") { TrackHeader(currentAppLang, "subtitles_label") }
-                        item(key = "subtitle_auto") {
-                            TrackRow(
-                                label = OxigenStrings.get(currentAppLang, "automatic_track"),
-                                selected = !useExternalSubtitles &&
-                                    C.TRACK_TYPE_TEXT !in parameters.disabledTrackTypes &&
-                                    parameters.overrides.values.none { it.type == C.TRACK_TYPE_TEXT },
-                                onClick = {
-                                    onUseExternalSubtitlesChange(false)
-                                    player.trackSelectionParameters = player.trackSelectionParameters
-                                        .buildUpon()
-                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                                        .build()
-                                    onDismiss()
-                                },
-                            )
-                        }
-                        item(key = "subtitle_disabled") {
-                            TrackRow(
-                                label = OxigenStrings.get(currentAppLang, "disable_subtitles"),
-                                selected = !useExternalSubtitles &&
-                                    C.TRACK_TYPE_TEXT in parameters.disabledTrackTypes,
-                                onClick = {
-                                    onUseExternalSubtitlesChange(false)
-                                    setTextTracksDisabled(true)
-                                    onDismiss()
-                                },
-                            )
-                        }
-                        subtitleGroups.forEachIndexed { groupIndex, group ->
-                            items(
-                                items = (0 until group.mediaTrackGroup.length).toList(),
-                                key = { i -> "subtitle_${groupIndex}_$i" },
-                            ) { index ->
-                                TrackRow(
-                                    label = genericTrackLabel(
-                                        format = group.mediaTrackGroup.getFormat(index),
-                                        index = index,
-                                        appLang = currentAppLang,
-                                    ),
-                                    selected = group.isTrackSelected(index) && !useExternalSubtitles,
-                                    onClick = {
-                                        onUseExternalSubtitlesChange(false)
-                                        player.trackSelectionParameters = player.trackSelectionParameters
-                                            .buildUpon()
-                                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                            .setOverrideForType(
-                                                TrackSelectionOverride(group.mediaTrackGroup, index),
-                                            )
-                                            .build()
-                                        onDismiss()
-                                    },
-                                )
-                            }
-                        }
-                    }
                 }
 
                 Box(
                     modifier = Modifier
                         .align(Alignment.End)
                         .padding(top = 8.dp)
-                        .tvFocusable(scaleAmount = 1.02f, onClick = onDismiss),
+                        .tvFocusable(onClick = onDismiss),
                 ) {
                     Text(
                         OxigenStrings.get(currentAppLang, "close_btn"),
@@ -356,7 +366,6 @@ private fun TrackRow(
             .fillMaxWidth()
             .tvFocusable(
                 isSelected = selected,
-                scaleAmount = 1.02f,
                 onClick = onClick,
             ),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -373,14 +382,33 @@ private fun videoTrackLabel(format: Format, index: Int, appLang: String): String
         ?: genericTrackLabel(format, index, appLang)
 }
 
-private fun genericTrackLabel(format: Format, index: Int, appLang: String): String {
-    format.label?.trim()?.takeIf(String::isNotBlank)?.let { return it }
-    format.language
-        ?.takeUnless { it.equals("und", ignoreCase = true) }
-        ?.let { languageTag ->
-            val displayLocale = Locale.forLanguageTag(appLang)
-            val displayName = Locale.forLanguageTag(languageTag).getDisplayLanguage(displayLocale)
-            if (displayName.isNotBlank()) return displayName.replaceFirstChar { it.titlecase(displayLocale) }
-        }
-    return OxigenStrings.get(appLang, "track_number").format(index + 1)
+private fun genericTrackLabel(format: Format, index: Int, appLang: String): String = trackLabel(
+    name = format.label,
+    languageTag = format.language,
+    appLang = appLang,
+    unnamed = OxigenStrings.get(appLang, "track_number").format(index + 1),
+)
+
+/**
+ * "Italian — full". Films often name every subtitle track "full" or "forced": the language must
+ * stay visible, otherwise the tracks cannot be told apart.
+ */
+internal fun trackLabel(name: String?, languageTag: String?, appLang: String, unnamed: String): String {
+    val displayLocale = Locale.forLanguageTag(appLang)
+    val cleanName = name?.trim()?.takeIf(String::isNotBlank)
+    val trackLocale = languageTag
+        ?.takeUnless { it.isBlank() || it.equals("und", ignoreCase = true) }
+        ?.let(Locale::forLanguageTag)
+        ?: return cleanName ?: unnamed
+    val language = trackLocale.getDisplayLanguage(displayLocale)
+        .takeIf(String::isNotBlank)
+        ?.replaceFirstChar { it.titlecase(displayLocale) }
+        ?: return cleanName ?: unnamed
+    if (cleanName == null) return language
+    val nameSaysLanguage = listOf(
+        language,
+        trackLocale.getDisplayLanguage(trackLocale),
+        trackLocale.getDisplayLanguage(Locale.ENGLISH),
+    ).any { it.isNotBlank() && cleanName.contains(it, ignoreCase = true) }
+    return if (nameSaysLanguage) cleanName else "$language — $cleanName"
 }

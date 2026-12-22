@@ -1,3 +1,57 @@
+## 2.4.0 — 22 December 2026
+
+versionCode 23 / versionName 2.4.0. `update.json` stays `enabled: false` until a signed APK is published.
+
+### New: Continue watching
+- **The start screen lists unfinished videos** (up to 20, newest first) with the remaining time and a progress bar. OK or a tap resumes at the saved position; a long press removes one title, and "Clear list" (two presses) empties it. On Android TV the newest title has focus at launch.
+- A video is listed after 30 s of playback if it is at least 2 minutes long, and leaves the list at 95% or when it ends. Music, live streams and files that cannot be reopened later are not listed.
+- **Android TV home screen:** the five newest titles are published to the "Watch Next" row. The card carries an opaque id instead of the media address, and a card the viewer removes stays removed until that title is watched again.
+- **File access is kept for listed titles.** Opening a new file used to release the saved access to every previous one, so older documents could not be reopened after a restart.
+- Code in `WatchHistory.kt`, `WatchNextPublisher.kt` and `ui/ContinueWatchingRow.kt`; covered by `WatchHistoryTest`. `PRIVACY.md` describes what is stored and shown.
+
+### New: resume for other apps
+- **An app that opens a video can ask for a start position and learn where it stopped,** in the MX Player format: `position`, `from_start` and `return_result` in; `position`, `duration` and `end_by` out. The player then closes when that video ends.
+- `MainActivity` is `singleTop` instead of `singleTask`, because Android cancels results for `singleTask`. Opened from another app without a new task, the player now runs inside that app's task and closes alone.
+- Code in `ExternalPlayback.kt`; covered by `ExternalPlaybackTest` and, on a device, `ExternalPlaybackResultInstrumentedTest`.
+
+### Remote control
+- **The top bar sits higher,** inside the black band of widescreen films; the picture used to start behind the lower edge of its buttons.
+- **Top bar order follows use:** Subtitles, Online search, Tracks, Sync, Media, Settings, Stream. Up from the picture lands on Subtitles; with nothing loaded, focus still starts on Media. Sync is dimmed until a film is open, where it used to do nothing.
+- **OK plays and pauses at once,** also with the controls hidden or on the timeline. **Down opens the timeline;** it used to do nothing.
+- **Seeking a paused film works repeatedly.** After the first Left or Right, focus jumped to Play and the next presses were lost.
+- **Sliders react to Left and Right directly,** without OK first, in rounder steps (speed 0.05x, size 2 sp, position 10 dp).
+- **Translation settings start with what is used:** on/off, target and source language, translate all, engine. Down no longer skips the on/off switch, and the server addresses are folded away, so eight text fields no longer stand in the way.
+- **Subtitle search:** the first result gets focus, and choosing another language searches again.
+- **Left and Right stay in their row** in settings; they used to jump to another part of the page. On the start screen, Down from the top bar reaches the first film instead of "Clear list".
+- **Settings return to the category you left,** and language lists open at the current language.
+- **Selected items stay inside their window.** They used to grow on focus and were cut off at the edge.
+- **Removing a title with a long press** no longer also presses the item that gets focus next.
+- **The track list starts with subtitles,** then sound, then picture. In the style page, sync moved below the colours.
+- **Focus is visible on every button** (Stream, About, Update, media access), and the keyboard's Go key starts a stream.
+
+### Fixed
+- **Changing the subtitle track no longer spoils the translation.** The language found for the previous track was kept, so Italian lines were translated as if they were English. The language declared by the film is now used at once and then checked against the text. A file that is loaded but switched off no longer decides the language of the film's own track.
+- **OpenSubtitles finds films by title again.** The site redirects requests whose parameters are not in alphabetical order, and that was reported as "search failed". When nothing is found, a release group in front of the title ("group-film") is left out and the search repeated.
+- **Subtitle and audio tracks show their language** ("Italian — full"), where a film could list ten tracks all called "full". Unnamed tracks get different numbers.
+- **"Device subtitles" with no file loaded opens the file picker.** It used to switch the film's own subtitles off and show nothing. The track in use is now ticked in the list.
+- **Subtitle sync also moves the film's own subtitles.** The panel opened for them, but its buttons changed only subtitles loaded from a file. The panel now sits above the subtitle, which used to cover its buttons.
+- **Reopening the same video no longer leaves it paused.** The service could still hold it, paused, from the last time, and that old state replaced the request to play.
+- **.ass and .ssa subtitles load on Android.** One pattern was valid on a computer but rejected by Android, so every such file failed.
+- **Two Back presses close the app on phones and tablets.** It used to take three, plus one more to hide the controls, each within 2 s. The press that hides the controls now counts as the first, the second may follow within 3 s, and playback stops at once with its position saved.
+- **Titrari.ro search and download work again.** The site changed its page, so every result was dropped, and it now needs the referring page to send the file. Release years are left out of its query. RAR archives, which the app cannot open, get a clear message.
+- **Older Spanish, Portuguese, Polish and Cyrillic subtitle files show the right letters** ("niño" was shown as "nińo"). Greek and Turkish code pages are recognised too.
+- **The film's own subtitles are not lost.** Picture subtitles (PGS, DVB) show without opening the track list, and loading a file for one title no longer switches embedded subtitles off for the next one.
+- **No frozen line** after an external subtitle file is switched off.
+- **Position tags such as `{\an8}` and ASS drawings are no longer shown as text.**
+- **The source language is decided from the whole file,** so short opening lines are not translated as if they were English.
+- **A late translation no longer loses the line:** the original is shown after 1.2 s and replaced when the translation arrives. The Mozhi server that last answered is tried first.
+- **With translation on, the film's own subtitles start by themselves,** the target language first. Until now nothing appeared, or was translated, before a track was picked by hand.
+- **Titrari.ro results are no longer at the very end of the list** when title and year match exactly.
+- **A search for English or another language no longer lists Romanian subtitles first.** Titrari.ro, which only has Romanian ones, was asked for every language.
+- **The search window and `PRIVACY.md` say when the title is sent:** also when the search opens, not only after pressing Search.
+- **The subtitle picker also offers .ass, .ssa, .smi and .ttml files** whose type the device does not know.
+- **The Android TV banner no longer cuts off the app name.** `tv_banner.png` read "OXIGE"; the same image is the poster of the "Watch Next" cards.
+
 ## 2.3.1 — 22 December 2026
 
 versionCode 22 / versionName 2.3.1. Published as GitHub release `v2.3.1`; `update.json` points to that signed APK.

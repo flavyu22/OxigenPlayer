@@ -1,9 +1,9 @@
 {
-  "enabled": true,
-  "versionCode": 22,
-  "versionName": "2.3.1",
+  "enabled": false,
+  "versionCode": 23,
+  "versionName": "2.4.0",
   "packageName": "com.oxigenplayer.app",
-  "downloadUrl": "https://github.com/flavyu22/OxigenPlayer/releases/download/v2.3.1/OxigenPlayer-v2.3.1.apk",
-  "sha256": "712cb728af41575d24298b3d1c22b2902cd62bf69481c9d859db41e590532701",
-  "sizeBytes": 61445239
+  "downloadUrl": "https://github.com/flavyu22/OxigenPlayer/releases/download/v2.4.0/OxigenPlayer-v2.4.0.apk",
+  "sha256": "",
+  "sizeBytes": 0
 }

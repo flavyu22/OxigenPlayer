@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import com.oxigenplayer.app.BuildConfig
 import com.oxigenplayer.app.CodecLicenseNotice
 import com.oxigenplayer.app.OxigenStrings
+import com.oxigenplayer.app.tvFocusOutline
 import com.oxigenplayer.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -129,10 +130,10 @@ fun AboutDeveloperDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(onClick = { showLicense = !showLicense }) {
+                    TextButton(onClick = { showLicense = !showLicense }, modifier = Modifier.tvFocusOutline()) {
                         Text(OxigenStrings.get(appLang, "license_label"))
                     }
-                    TextButton(onClick = onDismiss) {
+                    TextButton(onClick = onDismiss, modifier = Modifier.tvFocusOutline()) {
                         Text(OxigenStrings.get(appLang, "close_btn"))
                     }
                 }

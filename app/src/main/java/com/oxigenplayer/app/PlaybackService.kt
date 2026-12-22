@@ -3,12 +3,15 @@ package com.oxigenplayer.app
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.Log
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -28,6 +31,11 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var player: ExoPlayer? = null
     private lateinit var preferences: PreferencesManager
+    private val watchHistory: WatchHistoryStore
+        get() = (application as OxigenApp).watchHistory
+
+    /** Last item known to have a picture. Tracks are already gone when a stopped player is saved. */
+    private var videoItemUri: String? = null
 
     /** Bounds decoder recovery per media item; see [SoftwareFallbackState]. */
     private val softwareFallback = SoftwareFallbackState()
@@ -43,11 +51,16 @@ class PlaybackService : MediaSessionService() {
     }
 
     private val checkpointListener = object : Player.Listener {
+        override fun onTracksChanged(tracks: Tracks) {
+            if (tracks.containsType(C.TRACK_TYPE_VIDEO)) videoItemUri = player?.currentPlaybackMediaUri()
+        }
+
         override fun onEvents(player: Player, events: Player.Events) {
             if (events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) ||
                 events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)
             ) {
                 persistPlaybackCheckpoint()
+                watchHistory.publishToHomeScreen()
             }
         }
     }
@@ -290,11 +303,30 @@ class PlaybackService : MediaSessionService() {
                 ended = currentPlayer.playbackState == Player.STATE_ENDED,
             ),
         )
+        // Music would only crowd out films in "Continue watching".
+        if (uri == videoItemUri) {
+            val item = currentPlayer.currentMediaItem
+            watchHistory.record(
+                WatchHistoryEntry(
+                    uri = uri,
+                    title = item?.mediaMetadata?.title?.toString()?.takeIf(String::isNotBlank)
+                        ?: Uri.parse(uri).lastPathSegment
+                        ?: getString(R.string.app_name),
+                    mimeType = item?.mediaMetadata?.extras?.getString(EXTRA_MEDIA_MIME_TYPE)
+                        ?: item?.localConfiguration?.mimeType,
+                    positionMs = currentPlayer.currentPosition.coerceIn(0L, duration),
+                    durationMs = duration,
+                    lastWatchedMs = System.currentTimeMillis(),
+                ),
+                ended = currentPlayer.playbackState == Player.STATE_ENDED,
+            )
+        }
     }
 
     override fun onDestroy() {
         checkpointHandler.removeCallbacksAndMessages(null)
         persistPlaybackCheckpoint()
+        watchHistory.publishToHomeScreen()
         mediaSession?.release()
         mediaSession = null
         player?.let { currentPlayer ->
@@ -306,8 +338,10 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
-    private companion object {
-        const val CHECKPOINT_INTERVAL_MS = 10_000L
-        const val RESTORE_HARDWARE_DELAY_MS = 300L
+    companion object {
+        /** Survives the controller/session boundary, unlike the item's local configuration. */
+        internal const val EXTRA_MEDIA_MIME_TYPE = "com.oxigenplayer.app.MIME_TYPE"
+        private const val CHECKPOINT_INTERVAL_MS = 10_000L
+        private const val RESTORE_HARDWARE_DELAY_MS = 300L
     }
 }

@@ -3,6 +3,8 @@ package com.oxigenplayer.app.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -10,10 +12,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.oxigenplayer.app.BuildConfig
 import com.oxigenplayer.app.OxigenStrings
 import com.oxigenplayer.app.isSupportedRemotePlaybackUri
+import com.oxigenplayer.app.tvFocusOutline
 
 /**
  * Lets the user play a network stream (HLS, DASH, RTSP/RTSPS or a direct HTTPS/LAN media URL)
@@ -30,6 +35,15 @@ fun OpenStreamDialog(
     var url by remember { mutableStateOf("") }
     var showError by remember { mutableStateOf(false) }
     val urlFieldFocus = remember { FocusRequester() }
+    val submit = {
+        val trimmed = url.trim()
+        val valid = trimmed.isNotEmpty() &&
+            isSupportedRemotePlaybackUri(
+                rawUri = trimmed,
+                allowCleartextHttp = BuildConfig.CLEARTEXT_LAN_ENABLED,
+            )
+        if (valid) onPlay(trimmed) else showError = true
+    }
 
     LaunchedEffect(Unit) {
         withFrameNanos { }
@@ -60,6 +74,12 @@ fun OpenStreamDialog(
                     label = { Text(OxigenStrings.get(currentAppLang, "stream_url_label")) },
                     placeholder = { Text("https://…") },
                     singleLine = true,
+                    // The keyboard's own key starts playback, with no trip back to the button.
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Go,
+                    ),
+                    keyboardActions = KeyboardActions(onGo = { submit() }),
                     modifier = Modifier.fillMaxWidth().focusRequester(urlFieldFocus),
                 )
                 if (showError) {
@@ -74,22 +94,13 @@ fun OpenStreamDialog(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(OxigenStrings.get(currentAppLang, "close_dialog"))
+                    // Play is first, so Down from the address reaches it directly.
+                    Button(onClick = submit, modifier = Modifier.tvFocusOutline()) {
+                        Text(OxigenStrings.get(currentAppLang, "play"))
                     }
                     Spacer(Modifier.width(12.dp))
-                    Button(
-                        onClick = {
-                            val trimmed = url.trim()
-                            val valid = trimmed.isNotEmpty() &&
-                                isSupportedRemotePlaybackUri(
-                                    rawUri = trimmed,
-                                    allowCleartextHttp = BuildConfig.CLEARTEXT_LAN_ENABLED,
-                                )
-                            if (valid) onPlay(trimmed) else showError = true
-                        },
-                    ) {
-                        Text(OxigenStrings.get(currentAppLang, "play"))
+                    TextButton(onClick = onDismiss, modifier = Modifier.tvFocusOutline()) {
+                        Text(OxigenStrings.get(currentAppLang, "close_dialog"))
                     }
                 }
             }

@@ -203,6 +203,7 @@ class PlayerViewModel(
         initialProviderConfig = savedProviderConfig,
         lowRamMode = lowRamMode,
     ).apply {
+        restoreExternalPlayback()
         setTargetLanguage(prefs.getTargetLanguage())
         if (savedSourceLanguage == "auto") useAutomaticSourceLanguage()
         else setSourceLanguage(savedSourceLanguage)
@@ -218,6 +219,10 @@ class PlayerViewModel(
     private var seekJob: Job? = null
     private var lastSeekInputAtMs = 0L
     private var lastPersistedPosition = -1L
+
+    /** The video another app opened; it lives here so a rotation neither loses nor repeats it. */
+    internal var externalPlayback: ExternalPlaybackTracker? = null
+        private set
 
     init {
         // Load initial settings
@@ -301,6 +306,9 @@ class PlayerViewModel(
         }
     }
 
+    fun resumeFromHistory(entry: WatchHistoryEntry) =
+        selectMedia(Uri.parse(entry.uri), autoPlay = true, mimeType = entry.mimeType)
+
     fun adoptSessionMedia(uri: String) = adoptSessionMedia(uri, mimeType = null)
 
     fun adoptSessionMedia(uri: String, mimeType: String?) {
@@ -324,7 +332,20 @@ class PlayerViewModel(
         return true
     }
 
-    fun resumePositionFor(uri: Uri): Long = prefs.getVideoPosition(uri.toString()).coerceAtLeast(0L)
+    fun resumePositionFor(uri: Uri): Long =
+        externalPlayback?.takeStartPosition(uri.toString())
+            ?: prefs.getVideoPosition(uri.toString()).coerceAtLeast(0L)
+
+    internal fun setExternalPlayback(request: ExternalPlaybackRequest?) {
+        externalPlayback = request?.let(::ExternalPlaybackTracker)
+        savedStateHandle[KEY_EXTERNAL_RESULT_URI] = request?.takeIf { it.returnResult }?.mediaUri
+    }
+
+    private fun restoreExternalPlayback() {
+        // After the process was killed the start position is already in the saved positions.
+        val uri = savedStateHandle.get<String>(KEY_EXTERNAL_RESULT_URI) ?: return
+        externalPlayback = ExternalPlaybackTracker(ExternalPlaybackRequest(uri, returnResult = true))
+    }
 
     fun beginMediaLoad(uri: Uri, mimeType: String? = null) {
         val uriString = uri.toString()
@@ -358,11 +379,11 @@ class PlayerViewModel(
     }
 
     fun onPlaybackSnapshot(snapshot: PlaybackSnapshot) {
-        val pendingSelection = pendingExplicitSelection
-        if (!shouldAcceptPlaybackSnapshot(pendingSelection, snapshot.mediaUri)) {
+        if (!shouldAcceptPlaybackSnapshot(pendingExplicitSelection)) {
             // A just-selected URI wins over the stale service snapshot until setMediaItem runs.
             return
         }
+        externalPlayback?.onSnapshot(snapshot)
 
         if (snapshot.mediaUri != null && selectedMediaUri.value != snapshot.mediaUri) {
             resetSubtitlesOnMediaChange(selectedMediaUri.value, snapshot.mediaUri)
@@ -383,7 +404,10 @@ class PlayerViewModel(
         _currentPosition.value = position
         _bufferedPosition.value = bufferedPosition
 
-        val mustShowControls = shouldForcePlaybackControlsVisible(snapshot)
+        val mustShowControls = shouldForcePlaybackControlsVisible(
+            snapshot,
+            singleBarOpen = _uiState.value.run { showOnlyBottomBar || showOnlyTopBar },
+        )
 
         _uiState.update {
             it.copy(
@@ -894,6 +918,7 @@ class PlayerViewModel(
     companion object {
         private const val REMOTE_SEEK_COMMIT_IDLE_MS = 160L
         private const val KEY_MEDIA_URI = "playback_media_uri"
+        private const val KEY_EXTERNAL_RESULT_URI = "external_result_uri"
         private const val KEY_MEDIA_MIME_TYPE = "playback_media_mime_type"
         private const val KEY_PLAY_WHEN_READY = "playback_play_when_ready"
         private const val POSITION_SAVE_INTERVAL_MS = 10_000L

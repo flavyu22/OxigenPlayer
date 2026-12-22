@@ -49,7 +49,7 @@
     <string name="video_label">Video</string>
     <string name="settings_label">Settings</string>
     <string name="online_search">Online Search</string>
-    <string name="online_search_privacy">The title is sent to external providers only after you press Search.</string>
+    <string name="online_search_privacy">The title is sent to external providers when you open this search or press Search.</string>
     <string name="voice_search">Voice Search</string>
     <string name="search">Search</string>
     <string name="movie_name_placeholder">Movie name…</string>
@@ -102,6 +102,7 @@
     <string name="voice_search_unavailable">Voice search is unavailable.</string>
     <string name="subtitle_processing_error">Subtitle processing error.</string>
     <string name="download_failed">Download failed.</string>
+    <string name="subtitle_rar_unsupported">This subtitle is packed as RAR, which the app cannot open. Try another result.</string>
     <string name="login_success">Login successful!</string>
     <string name="enter_credentials">Enter username and password</string>
     <string name="invalid_credentials">Invalid credentials or server error</string>
@@ -109,11 +110,10 @@
     <string name="sign_out">Sign out</string>
     <string name="save_translated_subtitle">Save translated subtitle</string>
     <string name="translated_progress">%1$d / %2$d translated</string>
-    <string name="adjusting_suffix"> (Adjusting)</string>
     <string name="vertical_position">Vertical position</string>
     <string name="playback_settings">Playback settings</string>
     <string name="playback_speed">Playback speed: %s</string>
-    <string name="playback_speed_help">Adjust speed between 0.5x and 2.0x (press OK to activate the slider)</string>
+    <string name="playback_speed_help">Adjust speed between 0.5x and 2.0x (Left/Right)</string>
     <string name="video_quality_profile">Video quality profile</string>
     <string name="quality_auto">Auto</string>
     <string name="quality_uhd_4k">4K UHD</string>
@@ -167,7 +167,6 @@
     <string name="save_translation_servers">Save servers</string>
     <string name="invalid_server_url">The server address is invalid or uses HTTP outside the local network.</string>
     <string name="press_back_again">Press back again to exit</string>
-    <string name="press_again_to_close_total">Press again to close completely</string>
     <string name="external_media_not_allowed">External media source is not allowed</string>
     <string name="session_only_access">File access is available for this session only</string>
     <string name="video_picker_unavailable">The video picker is unavailable on this device</string>
@@ -239,4 +238,10 @@
     <string name="error_network">Network problem. Check the connection and the server address.</string>
     <string name="error_unsupported_format">This file format is not supported or the file is damaged.</string>
     <string name="error_decoder">This device could not decode the video or audio.</string>
+    <string name="continue_watching">Continue watching</string>
+    <string name="continue_watching_remaining">%s left</string>
+    <string name="continue_watching_hint">Press and hold a title to remove it</string>
+    <string name="continue_watching_remove">Remove from list</string>
+    <string name="continue_watching_clear">Clear list</string>
+    <string name="continue_watching_clear_confirm">Press again to clear</string>
 </resources>

@@ -24,6 +24,7 @@ import com.oxigenplayer.app.PreferencesManager
 import com.oxigenplayer.app.VideoAspectRatioOverride
 import com.oxigenplayer.app.VideoResizeMode
 import com.oxigenplayer.app.clampAudioDelayMs
+import com.oxigenplayer.app.tvFocusRow
 import com.oxigenplayer.app.tvFocusable
 
 @Composable
@@ -61,7 +62,6 @@ fun PlaybackSettingsContent(
     onSleepTimerMinutesChange: (Int) -> Unit,
     currentAppLang: String,
 ) {
-    var isSliderActive by remember { mutableStateOf(false) }
     val sleepOptions = remember { listOf(0, 15, 30, 60, 90, 120) }
     val zoomOptions = remember { listOf(1f to "1x", 1.25f to "1.25x", 1.5f to "1.5x", 2f to "2x") }
     val audioLanguageOptions = remember { listOf("") + PreferencesManager.SUPPORTED_APP_LANGUAGES.sorted() }
@@ -90,9 +90,8 @@ fun PlaybackSettingsContent(
             value = playbackSpeed,
             onValueChange = onPlaybackSpeedChange,
             valueRange = 0.5f..2.0f,
-            isActive = isSliderActive,
             currentAppLang = currentAppLang,
-            onToggleActive = { isSliderActive = !isSliderActive },
+            step = 0.05f,
         )
         Text(
             OxigenStrings.get(currentAppLang, "playback_speed_help"),
@@ -103,7 +102,7 @@ fun PlaybackSettingsContent(
 
         Spacer(modifier = Modifier.height(12.dp))
         Text(OxigenStrings.get(currentAppLang, "video_quality_profile"), fontWeight = FontWeight.Bold)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+        LazyRow(modifier = Modifier.tvFocusRow(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(items = VideoQualityProfile.entries, key = { it.name }) { profile ->
                 Box(
                     modifier = Modifier.tvFocusable(
@@ -122,7 +121,7 @@ fun PlaybackSettingsContent(
 
         Spacer(modifier = Modifier.height(12.dp))
         Text(OxigenStrings.get(currentAppLang, "video_resize_mode"), fontWeight = FontWeight.Bold)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+        LazyRow(modifier = Modifier.tvFocusRow(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(items = VideoResizeMode.entries, key = { it.name }) { mode ->
                 Box(
                     modifier = Modifier.tvFocusable(
@@ -141,7 +140,7 @@ fun PlaybackSettingsContent(
 
         Spacer(modifier = Modifier.height(12.dp))
         Text(OxigenStrings.get(currentAppLang, "aspect_ratio_override"), fontWeight = FontWeight.Bold)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+        LazyRow(modifier = Modifier.tvFocusRow(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(items = VideoAspectRatioOverride.entries, key = { it.name }) { option ->
                 Box(
                     modifier = Modifier.tvFocusable(
@@ -165,7 +164,7 @@ fun PlaybackSettingsContent(
 
         Spacer(modifier = Modifier.height(12.dp))
         Text(OxigenStrings.get(currentAppLang, "zoom"), fontWeight = FontWeight.Bold)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+        LazyRow(modifier = Modifier.tvFocusRow(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(items = zoomOptions, key = { it.second }) { (level, label) ->
                 Box(
                     modifier = Modifier.tvFocusable(
@@ -260,7 +259,7 @@ fun PlaybackSettingsContent(
 
         Spacer(modifier = Modifier.height(12.dp))
         Text(OxigenStrings.get(currentAppLang, "preferred_audio_language"), fontWeight = FontWeight.Bold)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+        LazyRow(modifier = Modifier.tvFocusRow(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(items = audioLanguageOptions, key = { it }) { code ->
                 Box(
                     modifier = Modifier.tvFocusable(
@@ -304,7 +303,7 @@ fun PlaybackSettingsContent(
 
         Spacer(modifier = Modifier.height(12.dp))
         Text(OxigenStrings.get(currentAppLang, "sleep_timer"), fontWeight = FontWeight.Bold)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+        LazyRow(modifier = Modifier.tvFocusRow(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(items = sleepOptions, key = { it }) { minutes ->
                 Box(
                     modifier = Modifier.tvFocusable(
@@ -338,7 +337,7 @@ fun PlaybackSettingsContent(
 }
 
 @Composable
-private fun ProfessionalToggleRow(
+internal fun ProfessionalToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -353,7 +352,9 @@ private fun ProfessionalToggleRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.Medium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+            if (subtitle.isNotEmpty()) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+            }
         }
         Switch(checked = checked, onCheckedChange = null)
     }

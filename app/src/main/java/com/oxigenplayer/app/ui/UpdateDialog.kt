@@ -26,6 +26,7 @@ import com.oxigenplayer.app.UpdateInfo
 import com.oxigenplayer.app.UpdateInstallFailure
 import com.oxigenplayer.app.UpdateInstallResult
 import com.oxigenplayer.app.OxigenStrings
+import com.oxigenplayer.app.tvFocusOutline
 import kotlinx.coroutines.launch
 
 @Composable
@@ -57,12 +58,17 @@ fun UpdateDialog(
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Button(onClick = onDismiss, enabled = !installStarted) {
+                    Button(
+                        onClick = onDismiss,
+                        enabled = !installStarted,
+                        modifier = Modifier.tvFocusOutline(),
+                    ) {
                         Text(OxigenStrings.get(appLang, "later_btn"))
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         enabled = !installStarted,
+                        modifier = Modifier.tvFocusOutline(),
                         onClick = {
                             if (!installStarted) {
                                 installStarted = true

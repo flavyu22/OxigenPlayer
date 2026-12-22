@@ -2,7 +2,10 @@
 package com.oxigenplayer.app
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
@@ -15,11 +18,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -69,8 +77,12 @@ fun Modifier.tvFocusable(
     isCircle: Boolean = false,
     interactionSource: MutableInteractionSource? = null,
     isSelected: Boolean = false,
-    scaleAmount: Float = 1.05f, // Subtle scale for fast focus movement.
+    // Growth on focus. Only for controls with free space around them: inside a window or a
+    // scrolling list the enlarged item is cut off at the edge.
+    scaleAmount: Float = 1f,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
     enabled: Boolean = true,
     semanticRole: Role? = null,
 ): Modifier {
@@ -95,7 +107,16 @@ fun Modifier.tvFocusable(
             ),
         )
         .then(
-            if (onClick != null) {
+            if (onClick != null && onLongClick != null) {
+                Modifier.combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    enabled = enabled,
+                    onLongClickLabel = onLongClickLabel,
+                    onLongClick = onLongClick,
+                    onClick = onClick,
+                )
+            } else if (onClick != null) {
                 Modifier.clickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -107,6 +128,33 @@ fun Modifier.tvFocusable(
             },
         )
 }
+
+/**
+ * Keeps Left and Right inside a row of buttons. Without it, Right on the last button jumps to
+ * whatever lies further right anywhere else on the page.
+ */
+fun Modifier.tvFocusRow(): Modifier = this
+    .focusProperties {
+        onExit = {
+            if (requestedFocusDirection == FocusDirection.Left ||
+                requestedFocusDirection == FocusDirection.Right
+            ) cancelFocusChange()
+        }
+    }
+    .focusGroup()
+
+/**
+ * White outline for Material buttons and text buttons. Their own focus tint is too faint to
+ * see from across a room. It adds no focus target, so a button stays one D-pad stop.
+ */
+@Composable
+fun Modifier.tvFocusOutline(): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    return this
+        .onFocusChanged { focused = it.hasFocus }
+        .then(if (focused) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
+}
+
 // ---------------------------------------------------------------------------
 // Focus tint + border (draw phase — no recomposition)
 // ---------------------------------------------------------------------------
@@ -167,10 +215,16 @@ private class TvFocusableBorderNode(
                     color = Color.White.copy(alpha = 0.15f * progress),
                     cornerRadius = cornerRadius,
                 )
+                // Drawn fully inside the bounds, or the clip would hide half of the line.
+                val strokeWidth = 3.dp.toPx()
                 drawRoundRect(
                     color = Color.White.copy(alpha = progress),
-                    style = Stroke(width = 3.dp.toPx()),
-                    cornerRadius = cornerRadius,
+                    topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f),
+                    size = Size(size.width - strokeWidth, size.height - strokeWidth),
+                    style = Stroke(width = strokeWidth),
+                    cornerRadius = CornerRadius(
+                        (cornerRadius.x - strokeWidth / 2f).coerceAtLeast(0f),
+                    ),
                 )
             }
         } else if (isSelected) {

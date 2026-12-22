@@ -13,7 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items as lazyItems
+import androidx.compose.foundation.lazy.itemsIndexed as lazyItemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -24,14 +24,17 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -54,7 +57,10 @@ fun SubtitleSearchDialog(
     currentVideoUri: Uri?,
     prefs: PreferencesManager
 ) {
-    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val searchButtonFocus = remember { FocusRequester() }
+    val firstResultFocus = remember { FocusRequester() }
+    var isQueryFocused by remember { mutableStateOf(false) }
     val dialogScope = rememberCoroutineScope()
     val appLang = remember { prefs.getAppLanguage() }
 
@@ -75,7 +81,9 @@ fun SubtitleSearchDialog(
             isLoading = true
             errorMessage = null
             searchResults = emptyList()
-            focusManager.clearFocus()
+            // Clearing focus would leave a remote with nothing selected.
+            keyboard?.hide()
+            if (isQueryFocused) runCatching { searchButtonFocus.requestFocus() }
             val requestedLanguage = searchLang
             searchJob = dialogScope.launch {
                 try {
@@ -124,6 +132,21 @@ fun SubtitleSearchDialog(
         }
     }
 
+    LaunchedEffect(searchResults) {
+        // One press of OK takes the best match. Someone typing a title is left alone.
+        if (searchResults.isEmpty()) return@LaunchedEffect
+        withFrameNanos { }
+        withFrameNanos { }
+        if (!isQueryFocused) runCatching { firstResultFocus.requestFocus() }
+    }
+
+    // A new language takes effect at once, without a trip back to the search button.
+    val selectSearchLanguage: (String) -> Unit = { code ->
+        searchLang = code
+        prefs.saveSearchLanguage(code)
+        performSearch(query)
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             searchJob?.cancel()
@@ -137,9 +160,8 @@ fun SubtitleSearchDialog(
             appLang = appLang,
             onDismiss = { showLanguagePicker = false },
             onLangSelected = {
-                searchLang = it
-                prefs.saveSearchLanguage(it)
                 showLanguagePicker = false
+                selectSearchLanguage(it)
             }
         )
     }
@@ -169,7 +191,7 @@ fun SubtitleSearchDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // Voice Search Button (moved to left)
                     Box(
-                        modifier = Modifier.height(48.dp).tvFocusable(scaleAmount = 1.02f, onClick = {
+                        modifier = Modifier.height(48.dp).tvFocusable(onClick = {
                             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                                 // EXTRA_LANGUAGE is read with getStringExtra; a Locale object is silently ignored.
@@ -201,7 +223,7 @@ fun SubtitleSearchDialog(
                         value = query,
                         onValueChange = { query = it },
                         placeholder = { Text(OxigenStrings.get(appLang, "movie_name_placeholder")) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).onFocusChanged { isQueryFocused = it.isFocused },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { performSearch(query) })
@@ -211,7 +233,10 @@ fun SubtitleSearchDialog(
 
                     // Fixed Search Button
                     Box(
-                        modifier = Modifier.height(48.dp).tvFocusable(scaleAmount = 1.02f, onClick = { performSearch(query) })
+                        modifier = Modifier.height(48.dp).tvFocusable(
+                            focusRequester = searchButtonFocus,
+                            onClick = { performSearch(query) },
+                        )
                     ) {
                         Row(modifier = Modifier.padding(horizontal = 8.dp).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Search, OxigenStrings.get(appLang, "search"), tint = Color.White)
@@ -246,10 +271,7 @@ fun SubtitleSearchDialog(
                         val isSelected = searchLang == code
                         Box(
                             modifier = Modifier
-                                .tvFocusable(onClick = {
-                                    searchLang = code
-                                    prefs.saveSearchLanguage(code)
-                                })
+                                .tvFocusable(onClick = { selectSearchLanguage(code) })
                                 .background(
                                     if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
                                     else Color.White.copy(alpha = 0.05f),
@@ -312,15 +334,15 @@ fun SubtitleSearchDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                         ) {
-                            lazyItems(
+                            lazyItemsIndexed(
                             items = searchResults,
-                            key = { "${it.source}_${it.id}_${it.fileName}" }
-                        ) { result ->
+                            key = { _, it -> "${it.source}_${it.id}_${it.fileName}" }
+                        ) { index, result ->
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .tvFocusable(
-                                            scaleAmount = 1.02f,
+                                            focusRequester = firstResultFocus.takeIf { index == 0 },
                                             onClick = {
                                                 if (isLoading) return@tvFocusable
                                                 isLoading = true
@@ -342,6 +364,8 @@ fun SubtitleSearchDialog(
                                                         if (e.isUnauthorized && result.source == "OpenSubtitles") {
                                                             prefs.clearAccount()
                                                             errorMessage = OxigenStrings.get(appLang, "invalid_credentials")
+                                                        } else if (e.isRarArchive) {
+                                                            errorMessage = OxigenStrings.get(appLang, "subtitle_rar_unsupported")
                                                         } else {
                                                             errorMessage = e.message ?: OxigenStrings.get(appLang, "download_failed")
                                                         }
@@ -427,7 +451,7 @@ fun SubtitleSearchDialog(
 
                 // Fixed Close Button
                 Box(
-                    modifier = Modifier.align(Alignment.End).tvFocusable(scaleAmount = 1.02f, onClick = onDismiss)
+                    modifier = Modifier.align(Alignment.End).tvFocusable(onClick = onDismiss)
                 ) {
                     Text(
                         OxigenStrings.get(appLang, "close_btn"),
@@ -475,6 +499,15 @@ fun LanguagePickerOverlay(
         }.sortedBy { it.second.lowercase(uiLocale) }
     }
 
+    val startIndex = languages.indexOfFirst { it.first == currentLang }.coerceAtLeast(0)
+    val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = startIndex)
+    val startFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        withFrameNanos { }
+        runCatching { startFocus.requestFocus() }
+    }
+
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(
             modifier = Modifier
@@ -502,6 +535,7 @@ fun LanguagePickerOverlay(
 
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(3),
+                        state = gridState,
                         modifier = Modifier.weight(1f),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -515,7 +549,10 @@ fun LanguagePickerOverlay(
                             val isSelected = currentLang == code
                             Box(
                                 modifier = Modifier
-                                    .tvFocusable(onClick = { onLangSelected(code) })
+                                    .tvFocusable(
+                                        focusRequester = startFocus.takeIf { code == languages[startIndex].first },
+                                        onClick = { onLangSelected(code) },
+                                    )
                                     .background(
                                         if (isSelected) MaterialTheme.colorScheme.primary
                                         else Color.White.copy(alpha = 0.05f),
@@ -538,7 +575,7 @@ fun LanguagePickerOverlay(
 
                     Button(
                         onClick = onDismiss,
-                        modifier = Modifier.align(Alignment.End)
+                        modifier = Modifier.align(Alignment.End).tvFocusOutline()
                     ) {
                         Text(OxigenStrings.get(appLang, "close_btn"))
                     }

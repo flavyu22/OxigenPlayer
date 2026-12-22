@@ -6,6 +6,8 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import com.oxigenplayer.app.ui.formatSubtitleSyncOffset
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
@@ -58,7 +61,8 @@ fun PlayerControlButton(
     onClick: () -> Unit,
     focusRequester: FocusRequester,
     isSelected: Boolean = false,
-    selectedColor: Color = Color.Unspecified
+    selectedColor: Color = Color.Unspecified,
+    slotWidth: Dp = TOP_BAR_BUTTON_WIDTH,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -77,7 +81,7 @@ fun PlayerControlButton(
     // do it, so seven captions are not spread across the screen. The fixed-height label slot
     // keeps the row from jumping when focus moves.
     Box(
-        modifier = Modifier.width(TOP_BAR_BUTTON_WIDTH).height(TOP_BAR_BUTTON_HEIGHT),
+        modifier = Modifier.width(slotWidth).height(TOP_BAR_BUTTON_HEIGHT),
         contentAlignment = Alignment.TopCenter,
     ) {
         Box(
@@ -120,6 +124,18 @@ fun PlayerControlButton(
 private val TOP_BAR_BUTTON_WIDTH = 52.dp
 private val TOP_BAR_BUTTON_HEIGHT = 66.dp
 private val TOP_BAR_ICON_SIZE = 44.dp
+private const val TOP_BAR_BUTTON_COUNT = 7
+
+/** Below this width the title, toolbar and clock cannot share one row (portrait phones). */
+private val TOP_BAR_SINGLE_ROW_MIN_WIDTH = 640.dp
+
+/**
+ * Splits a narrow bar evenly between the toolbar buttons. Never narrower than the icon itself:
+ * on very small screens the toolbar scrolls instead of dropping buttons off the edge.
+ */
+internal fun compactTopBarSlotWidth(availableWidth: Dp): Dp =
+    (availableWidth / TOP_BAR_BUTTON_COUNT).coerceIn(TOP_BAR_ICON_SIZE, 72.dp)
+
 private val TOP_BAR_TEXT_SHADOW = Shadow(color = Color.Black.copy(alpha = 0.85f), offset = Offset(0f, 2f), blurRadius = 8f)
 
 @Composable
@@ -149,15 +165,60 @@ fun PlayerTopBar(
             slideOutVertically(targetOffsetY = { -it }, animationSpec = tween(100)),
         modifier = modifier
     ) {
-        // One row: title (left), icon toolbar, a hairline divider and the clock (right).
-        // No background: text shadows keep everything readable over bright frames.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(start = 40.dp, end = 40.dp, top = 24.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
+        val toolbar: @Composable (Dp) -> Unit = { slotWidth ->
+            PlayerControlButton(
+                icon           = Icons.Default.ClosedCaption,
+                label          = OxigenStrings.get(appLang, "subtitles_label"),
+                onClick        = onToggleSubtitle,
+                isSelected     = !isSubtitleVisible,
+                selectedColor  = Color(0xFFE5484D),
+                focusRequester = topBarFocusRequester,
+                slotWidth = slotWidth,
+            )
+            PlayerControlButton(
+                icon           = Icons.Default.Folder,
+                label          = OxigenStrings.get(appLang, "media_label"),
+                onClick        = onShowMedia,
+                focusRequester = mediaButtonFocusRequester,
+                slotWidth = slotWidth,
+            )
+            PlayerControlButton(
+                icon    = Icons.Default.Link,
+                label   = OxigenStrings.get(appLang, "open_stream"),
+                onClick = onShowStream,
+                focusRequester = remember { FocusRequester() },
+                slotWidth = slotWidth,
+            )
+            PlayerControlButton(
+                icon    = Icons.AutoMirrored.Filled.List,
+                label   = OxigenStrings.get(appLang, "tracks_title"),
+                onClick = onShowTracks,
+                focusRequester = remember { FocusRequester() },
+                slotWidth = slotWidth,
+            )
+            PlayerControlButton(
+                icon    = Icons.Default.Sync,
+                label   = OxigenStrings.get(appLang, "sync_button"),
+                onClick = onShowSync,
+                focusRequester = remember { FocusRequester() },
+                slotWidth = slotWidth,
+            )
+            PlayerControlButton(
+                icon    = Icons.Default.Search,
+                label   = OxigenStrings.get(appLang, "online_search"),
+                onClick = onShowSearch,
+                focusRequester = remember { FocusRequester() },
+                slotWidth = slotWidth,
+            )
+            PlayerControlButton(
+                icon    = Icons.Default.Settings,
+                label   = OxigenStrings.get(appLang, "settings_label"),
+                onClick = onShowSettings,
+                focusRequester = remember { FocusRequester() },
+                slotWidth = slotWidth,
+            )
+        }
+        val title: @Composable (Modifier) -> Unit = { titleModifier ->
             Text(
                 text       = videoTitle,
                 color      = Color.White,
@@ -169,70 +230,10 @@ fun PlayerTopBar(
                 // Long names wrap to a second line before they are cut with an ellipsis.
                 maxLines   = 2,
                 overflow   = TextOverflow.Ellipsis,
-                modifier   = Modifier
-                    .weight(1f)
-                    .padding(top = 6.dp, end = 32.dp),
+                modifier   = titleModifier,
             )
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment     = Alignment.Top,
-            ) {
-                PlayerControlButton(
-                    icon           = Icons.Default.ClosedCaption,
-                    label          = OxigenStrings.get(appLang, "subtitles_label"),
-                    onClick        = onToggleSubtitle,
-                    isSelected     = !isSubtitleVisible,
-                    selectedColor  = Color(0xFFE5484D),
-                    focusRequester = topBarFocusRequester
-                )
-                PlayerControlButton(
-                    icon           = Icons.Default.Folder,
-                    label          = OxigenStrings.get(appLang, "media_label"),
-                    onClick        = onShowMedia,
-                    focusRequester = mediaButtonFocusRequester
-                )
-                PlayerControlButton(
-                    icon    = Icons.Default.Link,
-                    label   = OxigenStrings.get(appLang, "open_stream"),
-                    onClick = onShowStream,
-                    focusRequester = remember { FocusRequester() },
-                )
-                PlayerControlButton(
-                    icon    = Icons.AutoMirrored.Filled.List,
-                    label   = OxigenStrings.get(appLang, "tracks_title"),
-                    onClick = onShowTracks,
-                    focusRequester = remember { FocusRequester() },
-                )
-                PlayerControlButton(
-                    icon    = Icons.Default.Sync,
-                    label   = OxigenStrings.get(appLang, "sync_button"),
-                    onClick = onShowSync,
-                    focusRequester = remember { FocusRequester() },
-                )
-                PlayerControlButton(
-                    icon    = Icons.Default.Search,
-                    label   = OxigenStrings.get(appLang, "online_search"),
-                    onClick = onShowSearch,
-                    focusRequester = remember { FocusRequester() },
-                )
-                PlayerControlButton(
-                    icon    = Icons.Default.Settings,
-                    label   = OxigenStrings.get(appLang, "settings_label"),
-                    onClick = onShowSettings,
-                    focusRequester = remember { FocusRequester() },
-                )
-            }
-
-            Box(
-                Modifier
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 8.dp)
-                    .width(1.dp)
-                    .height(28.dp)
-                    .background(Color.White.copy(alpha = 0.35f))
-            )
-
+        }
+        val clock: @Composable () -> Unit = {
             Text(
                 text       = currentTime,
                 color      = Color.White,
@@ -241,6 +242,54 @@ fun PlayerTopBar(
                 style      = TextStyle(shadow = TOP_BAR_TEXT_SHADOW),
                 modifier   = Modifier.padding(top = 6.dp),
             )
+        }
+
+        // No background: text shadows keep everything readable over bright frames.
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
+            if (maxWidth < TOP_BAR_SINGLE_ROW_MIN_WIDTH) {
+                // Portrait phone: title and clock on top, every toolbar button on its own row.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(top = 16.dp),
+                ) {
+                    val slotWidth = compactTopBarSlotWidth(this@BoxWithConstraints.maxWidth - 24.dp)
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                        title(Modifier.weight(1f).padding(top = 6.dp, end = 16.dp))
+                        clock()
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        toolbar(slotWidth)
+                    }
+                }
+            } else {
+                // One row: title (left), icon toolbar, a hairline divider and the clock (right).
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 40.dp, end = 40.dp, top = 24.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    title(Modifier.weight(1f).padding(top = 6.dp, end = 32.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment     = Alignment.Top,
+                    ) {
+                        toolbar(TOP_BAR_BUTTON_WIDTH)
+                    }
+                    Box(
+                        Modifier
+                            .padding(horizontal = 20.dp)
+                            .padding(top = 8.dp)
+                            .width(1.dp)
+                            .height(28.dp)
+                            .background(Color.White.copy(alpha = 0.35f))
+                    )
+                    clock()
+                }
+            }
         }
     }
 }

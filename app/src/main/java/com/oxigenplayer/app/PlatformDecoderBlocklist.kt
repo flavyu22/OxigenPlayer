@@ -33,14 +33,21 @@ internal object PlatformDecoderBlocklist {
 }
 
 /** [MediaCodecSelector.DEFAULT] minus the MIME types in [PlatformDecoderBlocklist]. */
+// MediaCodecSelector is itself @UnstableApi, so the property propagates the marker to its only
+// caller (CodecRenderersFactory, already opted in). The lambda is built in an @OptIn function
+// because lint does not apply a property-level @OptIn to the initializer body.
+@UnstableApi
+internal val blocklistingCodecSelector: MediaCodecSelector = createBlocklistingCodecSelector()
+
 @OptIn(UnstableApi::class)
-internal val blocklistingCodecSelector = MediaCodecSelector { mimeType, secure, tunneling ->
-    if (PlatformDecoderBlocklist.isBlocked(mimeType)) {
-        emptyList<MediaCodecInfo>()
-    } else {
-        MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling)
+private fun createBlocklistingCodecSelector(): MediaCodecSelector =
+    MediaCodecSelector { mimeType, secure, tunneling ->
+        if (PlatformDecoderBlocklist.isBlocked(mimeType)) {
+            emptyList<MediaCodecInfo>()
+        } else {
+            MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling)
+        }
     }
-}
 
 /**
  * The sample MIME type of the track whose *platform* decoder caused [error], or null when the

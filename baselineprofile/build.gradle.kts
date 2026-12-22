@@ -17,7 +17,10 @@ val targetApplicationId = providers
 
 android {
     namespace = "com.oxigenplayer.baselineprofile"
-    compileSdk = 37
+    compileSdk {
+        // Compose 1.13 (BOM 2026.11.01) requires compileSdk 37.1+; targetSdk stays 37.
+        version = release(37) { minorApiLevel = 2 }
+    }
 
         defaultConfig {
         // Baseline Profiles are effective on API 28+; below that Android fully AOT-compiles

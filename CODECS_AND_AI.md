@@ -16,7 +16,7 @@ The `codecs` flavor dimension has two choices:
 
 - `platform` (default/recommended): Android hardware and platform decoders are
   preferred. This is the smallest and most power-efficient build.
-- `full`: keeps Android hardware decoders first and adds NextLib 1.11.1-0.18.0
+- `full`: keeps Android hardware decoders first and adds NextLib 1.11.1-0.19.0
   as a software fallback. Its FFmpeg renderers cover H.264, HEVC, VP8, VP9 and
   audio including Vorbis, Opus, FLAC, ALAC, MP3, AMR, AAC, AC-3, E-AC-3,
   DTS/DTS-HD and TrueHD.

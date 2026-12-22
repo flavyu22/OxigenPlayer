@@ -484,7 +484,11 @@ class PreferencesManager(context: Context) {
     }
 
     private fun AndroidKeystoreSecretStore.putOrRemove(key: String, value: String) {
-        if (value.isBlank()) remove(key) else putString(key, value)
+        when {
+            value.isNotBlank() -> putString(key, value)
+            // The field was only shown empty because decryption failed; keep the stored value.
+            !isStoredButUnreadable(key) -> remove(key)
+        }
     }
 
     private object SecureSessionStore {

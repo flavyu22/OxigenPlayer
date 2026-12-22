@@ -5,6 +5,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.Log
 import androidx.core.content.edit
 import java.nio.ByteBuffer
 import java.security.KeyStore
@@ -36,16 +37,34 @@ internal class AndroidKeystoreSecretStore private constructor(
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
             cipher.updateAAD(aad(name))
             cipher.doFinal(ciphertext).toString(Charsets.UTF_8)
-        }.getOrElse {
-            preferences.edit { remove(name) }
+        }.getOrElse { error ->
+            // Keystore failures can be transient (service restart, busy secure hardware), so the
+            // ciphertext is kept: deleting it here would turn a hiccup into a lost credential.
+            Log.w(TAG, "Unable to read a stored credential (${error.javaClass.simpleName})")
             null
         }
     }
 
-    fun putString(name: String, value: String) = synchronized(lock) {
+    /**
+     * True when a value is stored but cannot be decrypted right now. The settings screen shows
+     * such a value as empty, so saving that empty field must not erase it.
+     */
+    fun isStoredButUnreadable(name: String): Boolean =
+        preferences.contains(name) && getString(name) == null
+
+    /** Returns false when the Keystore refused the value; the previous one then stays stored. */
+    fun putString(name: String, value: String): Boolean = synchronized(lock) {
+        runCatching { encryptAndStore(name, value) }
+            .onFailure { error ->
+                Log.w(TAG, "Unable to store a credential (${error.javaClass.simpleName})")
+            }
+            .isSuccess
+    }
+
+    private fun encryptAndStore(name: String, value: String) {
         if (value.isBlank()) {
             preferences.edit { remove(name) }
-            return@synchronized
+            return
         }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key)
@@ -69,6 +88,7 @@ internal class AndroidKeystoreSecretStore private constructor(
         "${context.packageName}:$name".toByteArray(Charsets.UTF_8)
 
     companion object {
+        private const val TAG = "OxigenSecrets"
         private const val PREFERENCES_NAME = "oxigen_secure_v2"
         private const val KEY_ALIAS = "oxigenplayer.aes-gcm.v2"
         private const val KEYSTORE = "AndroidKeyStore"

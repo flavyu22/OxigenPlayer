@@ -8,10 +8,10 @@ not distribute the application unless you comply with the GPLv3, including the
 corresponding-source and notice requirements.
 
 Pinned source revision used by OxigenPlayer Pro:
-- Maven coordinate: io.github.anilbeesetti:nextlib-media3ext:1.11.1-0.18.0
-- Upstream tag: v1.11.1-0.18.0
-- Upstream commit: d774e7e6d65204d409dc679ab173c67030d4a7d4
-- Source archive: https://github.com/anilbeesetti/nextlib/archive/d774e7e6d65204d409dc679ab173c67030d4a7d4.zip
+- Maven coordinate: io.github.anilbeesetti:nextlib-media3ext:1.11.1-0.19.0
+- Upstream tag: v1.11.1-0.19.0
+- Upstream commit: 539411ccb4740251252a2cc8896c6579d0c43c3d
+- Source archive: https://github.com/anilbeesetti/nextlib/archive/539411ccb4740251252a2cc8896c6579d0c43c3d.zip
 
 The corresponding-source packaging script requires this exact upstream source archive or directory
 and places it under third-party/nextlib in the published source package.

@@ -36,5 +36,43 @@ internal fun isSoftwareFallbackErrorCode(errorCode: Int, errorCodeName: String):
  */
 internal const val MAX_SOFTWARE_FALLBACK_ATTEMPTS = 2
 
+/**
+ * Tracks the recovery budget of the current item and which kind of player is running.
+ *
+ * Rebuilding the player re-adds the *same* item, which Media3 reports as an ordinary item
+ * transition. Only a different media id may therefore refresh the budget; treating every
+ * transition as a new file made an undecodable one rebuild the player forever.
+ */
+internal class SoftwareFallbackState {
+    private var currentMediaId: String? = null
+    private var attempts = 0
+
+    /** True while the FFmpeg-only player is the active one. */
+    var softwarePlayerActive = false
+        private set
+
+    fun canAttemptRecovery(): Boolean =
+        !softwarePlayerActive && attempts < MAX_SOFTWARE_FALLBACK_ATTEMPTS
+
+    fun recordAttempt() {
+        attempts++
+    }
+
+    fun onPlayerCreated(softwareOnly: Boolean) {
+        softwarePlayerActive = softwareOnly
+    }
+
+    /**
+     * Returns true when a different file arrived on the FFmpeg-only player, meaning the normal
+     * hardware-first player should be restored for it.
+     */
+    fun onItemChanged(mediaId: String?): Boolean {
+        if (mediaId == null || mediaId == currentMediaId) return false
+        currentMediaId = mediaId
+        attempts = 0
+        return softwarePlayerActive
+    }
+}
+
 private const val PLAYBACK_ERROR_CODE_DECODER_MIN = 4000
 private const val PLAYBACK_ERROR_CODE_DECODER_MAX = 4099

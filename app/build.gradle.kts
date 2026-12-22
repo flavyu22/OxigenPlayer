@@ -71,14 +71,17 @@ val configuredApplicationId = providers
 
 android {
     namespace = "com.oxigenplayer.app"
-    compileSdk = 37
+    compileSdk {
+        // Compose 1.13 (BOM 2026.11.01) requires compileSdk 37.1+; targetSdk stays 37.
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = configuredApplicationId
         minSdk = 24
         targetSdk = 37
-        versionCode = 20
-        versionName = "2.2.9"
+        versionCode = 22
+        versionName = "2.3.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

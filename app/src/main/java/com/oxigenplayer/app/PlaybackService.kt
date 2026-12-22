@@ -29,14 +29,12 @@ class PlaybackService : MediaSessionService() {
     private var player: ExoPlayer? = null
     private lateinit var preferences: PreferencesManager
 
-    /**
-     * Number of software-decoder rebuilds already spent on the current media item. Reset whenever
-     * the item changes so each file gets a fresh retry, but bounded within an item so genuinely
-     * undecodable content cannot spin forever.
-     */
-    private var softwareFallbackAttempts = 0
-    private var softwareDecodersActive = false
+    /** Bounds decoder recovery per media item; see [SoftwareFallbackState]. */
+    private val softwareFallback = SoftwareFallbackState()
     private val checkpointHandler = Handler(Looper.getMainLooper())
+    private val restoreHardwarePlayer = Runnable {
+        if (softwareFallback.softwarePlayerActive) rebuildPlayer(softwareOnly = false)
+    }
     private val checkpointRunnable = object : Runnable {
         override fun run() {
             persistPlaybackCheckpoint()
@@ -58,17 +56,16 @@ class PlaybackService : MediaSessionService() {
      * Turns a fatal decoder failure into one bounded attempt at software decoding.
      *
      * Gated on [CodecRenderersFactory.softwareDecodersAvailable] because the platform flavor
-     * ships no third-party decoder, and skipped once [softwareDecodersActive] is set so a file
+     * ships no third-party decoder, and skipped once the FFmpeg-only player is active so a file
      * that FFmpeg also cannot decode surfaces its error instead of looping.
      */
     private val decoderFallbackListener = object : Player.Listener {
         override fun onPlayerError(error: PlaybackException) {
-            if (softwareDecodersActive) return
+            if (!softwareFallback.canAttemptRecovery()) return
             if (!CodecRenderersFactory.softwareDecodersAvailable) return
-            if (softwareFallbackAttempts >= MAX_SOFTWARE_FALLBACK_ATTEMPTS) return
             if (!isSoftwareFallbackErrorCode(error.errorCode, error.errorCodeName)) return
 
-            softwareFallbackAttempts++
+            softwareFallback.recordAttempt()
             // Leave the failing player's listener dispatch before touching it.
             val failing = player
 
@@ -95,7 +92,7 @@ class PlaybackService : MediaSessionService() {
                 error,
             )
             checkpointHandler.post {
-                if (player === failing) rebuildWithSoftwareDecoders()
+                if (player === failing) rebuildPlayer(softwareOnly = true)
             }
         }
 
@@ -103,9 +100,13 @@ class PlaybackService : MediaSessionService() {
             mediaItem: MediaItem?,
             @Player.MediaItemTransitionReason reason: Int,
         ) {
-            // Each new file deserves its own bounded retry.
-            softwareFallbackAttempts = 0
-            softwareDecodersActive = false
+            // Each new file deserves its own bounded retry, and hardware decoding again.
+            if (softwareFallback.onItemChanged(mediaItem?.mediaId)) {
+                // The controller sends setMediaItem, playWhenReady and prepare back to back.
+                // Rebuilding releases the session, so let the remaining commands land first.
+                checkpointHandler.removeCallbacks(restoreHardwarePlayer)
+                checkpointHandler.postDelayed(restoreHardwarePlayer, RESTORE_HARDWARE_DELAY_MS)
+            }
         }
     }
 
@@ -198,8 +199,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     /**
-     * Rebuilds the player on the FFmpeg decoders when the platform decoders cannot deliver a
-     * track they advertised as supported.
+     * Replaces the player: with FFmpeg-only decoders when the platform decoders cannot deliver a
+     * track they advertised as supported, or back with hardware decoding for the next file.
      *
      * A `MediaCodec` failure is fatal for the current renderer: Media3 picks the renderer once,
      * at track selection, and its own recovery only re-selects the same track against the same
@@ -208,32 +209,33 @@ class PlaybackService : MediaSessionService() {
      * notices, and a fresh `MediaSession` is published so `MediaController` clients rebind to the
      * new player.
      */
-    private fun rebuildWithSoftwareDecoders() {
-        val failing = player ?: return
-        val item = failing.currentMediaItem ?: return
-        val positionMs = failing.currentPosition.coerceAtLeast(0L)
-        val wasPlaying = failing.playWhenReady
+    private fun rebuildPlayer(softwareOnly: Boolean) {
+        checkpointHandler.removeCallbacks(restoreHardwarePlayer)
+        val previous = player ?: return
+        val item = previous.currentMediaItem ?: return
+        val positionMs = previous.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = previous.playWhenReady
 
         Log.w(
             "PlaybackService",
-            "Rebuilding player with software decoders at position ${positionMs}ms",
+            "Rebuilding player (softwareOnly=$softwareOnly) at position ${positionMs}ms",
         )
 
         mediaSession?.release()
         mediaSession = null
-        failing.removeListener(checkpointListener)
-        failing.removeListener(decoderFallbackListener)
-        failing.release()
+        previous.removeListener(checkpointListener)
+        previous.removeListener(decoderFallbackListener)
+        previous.release()
 
         val replacement = ExoPlayerHelper.createTvOptimizedPlayer(
             context = this,
             preferences = preferences,
-            preferSoftwareDecoders = true,
+            preferSoftwareDecoders = softwareOnly,
         )
         replacement.addListener(checkpointListener)
         replacement.addListener(decoderFallbackListener)
         player = replacement
-        softwareDecodersActive = true
+        softwareFallback.onPlayerCreated(softwareOnly)
         initSession(replacement)
 
         replacement.setMediaItem(item, positionMs)
@@ -306,5 +308,6 @@ class PlaybackService : MediaSessionService() {
 
     private companion object {
         const val CHECKPOINT_INTERVAL_MS = 10_000L
+        const val RESTORE_HARDWARE_DELAY_MS = 300L
     }
 }

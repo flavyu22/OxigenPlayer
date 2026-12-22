@@ -44,10 +44,10 @@ jobs:
         uses: gradle/actions/setup-gradle@3f131e8634966bd73d06cc69884922b02e6faf92 # v6.2.0
         with:
           cache-provider: basic
-      - name: Install Android 37 SDK platform
+      - name: Install Android 37.2 SDK platform
         run: |
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "platforms;android-37"
+          sdkmanager "platform-tools" "platforms;android-37.2"
       - name: Test, lint and assemble the debug build
         run: >-
           ./gradlew --no-daemon --stacktrace
@@ -83,10 +83,10 @@ jobs:
         uses: gradle/actions/setup-gradle@3f131e8634966bd73d06cc69884922b02e6faf92 # v6.2.0
         with:
           cache-provider: basic
-      - name: Install Android 37 SDK platform
+      - name: Install Android 37.2 SDK platform
         run: |
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "platforms;android-37"
+          sdkmanager "platform-tools" "platforms;android-37.2"
       - name: Create disposable CI release key
         env:
           CI_KEYSTORE_PASSWORD: ci-only-password
@@ -112,13 +112,13 @@ jobs:
       - name: Fetch pinned NextLib corresponding source
         run: >-
           curl --fail --location --proto '=https'
-          "https://github.com/anilbeesetti/nextlib/archive/d774e7e6d65204d409dc679ab173c67030d4a7d4.zip"
-          --output "$RUNNER_TEMP/nextlib-d774e7e6d65204d409dc679ab173c67030d4a7d4.zip"
+          "https://github.com/anilbeesetti/nextlib/archive/539411ccb4740251252a2cc8896c6579d0c43c3d.zip"
+          --output "$RUNNER_TEMP/nextlib-539411ccb4740251252a2cc8896c6579d0c43c3d.zip"
       - name: Package complete corresponding source (GPL)
         run: >-
           python3 scripts/package-gpl-source.py
           --version "${{ github.sha }}"
-          --nextlib-source "$RUNNER_TEMP/nextlib-d774e7e6d65204d409dc679ab173c67030d4a7d4.zip"
+          --nextlib-source "$RUNNER_TEMP/nextlib-539411ccb4740251252a2cc8896c6579d0c43c3d.zip"
       - name: Upload release verification artifacts
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -142,9 +142,10 @@ jobs:
       matrix:
         include:
           - device: phone-api37
-            system_image: system-images;android-37;google_apis;x86_64
-          - device: android-tv-api37
-            system_image: system-images;android-37;android-tv;x86_64
+            system_image: system-images;android-37.2;google_apis;x86_64
+          - device: android-tv-api36
+            # Google publishes no Android TV image above API 36 yet.
+            system_image: system-images;android-36;android-tv;x86_64
     steps:
       - name: Check out sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -160,12 +161,12 @@ jobs:
       - name: Enable KVM when available
         run: |
           if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; fi
-      - name: Install emulator image and Android 37 SDK
+      - name: Install emulator image and Android 37.2 SDK
         env:
           SYSTEM_IMAGE: ${{ matrix.system_image }}
         run: |
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "platforms;android-37" "emulator" "$SYSTEM_IMAGE"
+          sdkmanager "platform-tools" "platforms;android-37.2" "emulator" "$SYSTEM_IMAGE"
           echo no | avdmanager create avd --force --name oxigen-ci --package "$SYSTEM_IMAGE"
       - name: Run instrumented tests including ExternalPlaybackIntentInstrumentedTest
         run: |

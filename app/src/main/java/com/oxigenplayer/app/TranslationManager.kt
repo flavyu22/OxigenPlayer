@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.oxigenplayer.app
 
+import android.os.SystemClock
 import android.util.Log
 import android.util.LruCache
 import com.google.mlkit.common.model.DownloadConditions
@@ -14,9 +15,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.URLEncoder
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.TimeUnit
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -192,7 +191,7 @@ class TranslationManager(
     @Volatile
     private var providerConfig = initialProviderConfig.normalized()
 
-    private val lastAutomaticProvider = AtomicReference<TranslationSource?>(null)
+    private val automaticPolicy = AutomaticProviderPolicy(SystemClock::elapsedRealtime)
 
     var currentSource: TranslationSource
         get() = selectedSource
@@ -207,7 +206,7 @@ class TranslationManager(
             if (selectedSource != supported) {
                 selectedSource = supported
                 translationCache.evictAll()
-                lastAutomaticProvider.set(null)
+                automaticPolicy.reset()
             }
         }
 
@@ -216,7 +215,7 @@ class TranslationManager(
         if (providerConfig != normalized) {
             providerConfig = normalized
             translationCache.evictAll()
-            lastAutomaticProvider.set(null)
+            automaticPolicy.reset()
         }
     }
 
@@ -230,8 +229,6 @@ class TranslationManager(
     private val detectionVotes = mutableMapOf<String, Int>()
     private var isSourceLanguageLocked = false
     private var hasExplicitSourceLanguage = false
-    private val mlkitErrors = AtomicInteger(0)
-    private val lastMlKitRetryTime = AtomicLong(0L)
 
     fun useAutomaticSourceLanguage() {
         detectionGeneration.incrementAndGet()
@@ -300,8 +297,7 @@ class TranslationManager(
 
     private fun resetProviderState() {
         translationCache.evictAll()
-        mlkitErrors.set(0)
-        lastAutomaticProvider.set(null)
+        automaticPolicy.reset()
     }
 
     private fun languagePairSnapshot(): TranslationLanguagePair = synchronized(stateLock) {
@@ -391,9 +387,10 @@ class TranslationManager(
                 false
             }
         }
-        // AUTO downloads on first actual translation, after source detection has selected a pair.
-        // This avoids an unconditional English model download during application startup.
-        if (currentSource != TranslationSource.MLKIT) return true
+        // AUTO prefers the on-device engine, so its model is prepared ahead as well. While the
+        // source language is still being detected nothing is downloaded: that avoids an
+        // unconditional English model download during application startup.
+        if (currentSource != TranslationSource.MLKIT && currentSource != TranslationSource.AUTO) return true
         if (!mlKitAllowed) return false
         val sourceLanguageKnown = synchronized(stateLock) {
             hasExplicitSourceLanguage || isSourceLanguageLocked
@@ -526,11 +523,10 @@ class TranslationManager(
         var lastFailure: Exception? = null
         for (provider in candidates) {
             try {
-                val translated = withTimeout(AUTO_PROVIDER_TIMEOUT_MS) {
+                val translated = withTimeout(automaticTimeoutMs(provider)) {
                     translateWithProvider(provider, text, pair, explicit = false)
                 }
-                lastAutomaticProvider.set(provider)
-                if (provider == TranslationSource.MLKIT) mlkitErrors.set(0)
+                automaticPolicy.onSuccess(provider, isLocal = !isCloudCapable(provider))
                 return ProviderTranslation(translated, provider)
             } catch (timeout: TimeoutCancellationException) {
                 lastFailure = IOException("Translation provider $provider timed out", timeout)
@@ -549,25 +545,17 @@ class TranslationManager(
     }
 
     private fun registerAutomaticFailure(provider: TranslationSource) {
-        if (provider == TranslationSource.MLKIT &&
-            mlkitErrors.incrementAndGet() == MAX_MLKIT_ERRORS
-        ) {
-            lastMlKitRetryTime.set(System.currentTimeMillis())
-        }
-        if (lastAutomaticProvider.get() == provider) lastAutomaticProvider.set(null)
+        automaticPolicy.onFailure(provider, isLocal = !isCloudCapable(provider))
     }
+
+    /** The first on-device translation may include a model download of about 30 MB. */
+    private fun automaticTimeoutMs(provider: TranslationSource): Long =
+        if (provider == TranslationSource.MLKIT) AUTO_LOCAL_MODEL_TIMEOUT_MS else AUTO_PROVIDER_TIMEOUT_MS
 
     private fun automaticCandidates(): List<TranslationSource> {
         val config = providerConfig
-        val now = System.currentTimeMillis()
-        if (mlkitErrors.get() >= MAX_MLKIT_ERRORS &&
-            now - lastMlKitRetryTime.get() >= MLKIT_RETRY_INTERVAL_MS
-        ) {
-            mlkitErrors.set(0)
-        }
-
         val available = buildList {
-            if (mlKitAllowed && mlkitErrors.get() < MAX_MLKIT_ERRORS) add(TranslationSource.MLKIT)
+            if (mlKitAllowed) add(TranslationSource.MLKIT)
             if (config.isOllamaConfigured) add(TranslationSource.OLLAMA)
             if (config.isLibreTranslateConfigured) add(TranslationSource.LIBRE_TRANSLATE)
             // Mozhi (Google engine by default) is the best free keyless cloud fallback; MyMemory
@@ -575,12 +563,7 @@ class TranslationManager(
             if (config.isMozhiConfigured) add(TranslationSource.MOZHI)
             add(TranslationSource.MY_MEMORY)
         }
-        val preferred = lastAutomaticProvider.get()
-        return if (preferred != null && preferred in available) {
-            listOf(preferred) + available.filterNot { it == preferred }
-        } else {
-            available
-        }
+        return automaticPolicy.order(available, isLocal = { !isCloudCapable(it) })
     }
 
     private suspend fun translateWithProvider(
@@ -861,6 +844,8 @@ class TranslationManager(
         TranslationSource.GEMINI_NANO -> false
         TranslationSource.OLLAMA -> translationEndpointScope(providerConfig.ollamaBaseUrl) !=
             TranslationEndpointScope.LOCAL
+        TranslationSource.LIBRE_TRANSLATE ->
+            translationEndpointScope(providerConfig.libreTranslateBaseUrl) != TranslationEndpointScope.LOCAL
         else -> source.mayUseCloud
     }
 
@@ -899,11 +884,10 @@ class TranslationManager(
         const val LOW_RAM_TRANSLATOR_CLIENTS = 3
         const val DEFAULT_TRANSLATION_CACHE_ENTRIES = 2_000
         const val LOW_RAM_TRANSLATION_CACHE_ENTRIES = 600
-        const val MAX_MLKIT_ERRORS = 3
-        const val MLKIT_RETRY_INTERVAL_MS = 300_000L
         const val MY_MEMORY_MAX_QUERY_BYTES = 450
         const val MOZHI_MAX_QUERY_BYTES = 1_200
         const val AUTO_PROVIDER_TIMEOUT_MS = 8_000L
+        const val AUTO_LOCAL_MODEL_TIMEOUT_MS = 60_000L
         const val EXPLICIT_PROVIDER_TIMEOUT_MS = 30_000L
         val FORM_MEDIA_TYPE = "application/x-www-form-urlencoded; charset=utf-8".toMediaType()
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()

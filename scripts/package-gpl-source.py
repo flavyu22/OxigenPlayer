@@ -9,9 +9,9 @@ import json
 import zipfile
 from pathlib import Path, PurePosixPath
 
-NEXTLIB_COORDINATE = "io.github.anilbeesetti:nextlib-media3ext:1.11.1-0.18.0"
-NEXTLIB_TAG = "v1.11.1-0.18.0"
-NEXTLIB_COMMIT = "d774e7e6d65204d409dc679ab173c67030d4a7d4"
+NEXTLIB_COORDINATE = "io.github.anilbeesetti:nextlib-media3ext:1.11.1-0.19.0"
+NEXTLIB_TAG = "v1.11.1-0.19.0"
+NEXTLIB_COMMIT = "539411ccb4740251252a2cc8896c6579d0c43c3d"
 NEXTLIB_SOURCE_URL = f"https://github.com/anilbeesetti/nextlib/archive/{NEXTLIB_COMMIT}.zip"
 EXCLUDED_PARTS = {
     ".git", ".gradle", "build", ".idea", ".kotlin", ".artifacts", "__pycache__",

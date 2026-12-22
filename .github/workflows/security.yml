@@ -38,10 +38,10 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@3f131e8634966bd73d06cc69884922b02e6faf92 # v6.2.0
-      - name: Install Android 37 SDK platform
+      - name: Install Android 37.2 SDK platform
         run: |
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "platforms;android-37"
+          sdkmanager "platform-tools" "platforms;android-37.2"
       - name: Scan repository secrets
         run: python3 scripts/scan-secrets.py
       - name: Build CodeQL database

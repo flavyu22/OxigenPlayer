@@ -1,3 +1,33 @@
+## 2.3.1 — 22 December 2026
+
+versionCode 22 / versionName 2.3.1. `update.json` stays `enabled: false` until a signed APK is published.
+
+### Fixed
+- **D-pad was trapped while the picture was zoomed.** Arrows pan the zoomed picture only when no control is on screen; with controls visible they move focus again. A leftover pan no longer shifts the picture at 1x, and a D-pad pan can no longer be saved under the previously opened title.
+- **Portrait phones lost toolbar buttons.** Below 640 dp the top bar uses two rows, so Sync, Search and Settings stay on screen.
+- **An undecodable file could rebuild the software player forever.** The retry budget is now tied to the media id, and the next file returns to hardware decoding.
+- **AUTO translation prefers local engines.** The on-device model gets 60 s for its first download instead of 8 s, and a cloud success no longer moves ahead of local engines. A local engine that fails three times in a row is skipped for five minutes.
+- **Saved API keys survive temporary Keystore errors** instead of being deleted.
+- **Subtitle search ranking:** the requested year comes first, and an IMDb match is kept when the same subtitle is also found by title.
+- **External subtitles keep advancing behind an open dialog** (except on low-RAM devices, which hide them there).
+- **CI:** Gradle wrapper checksum refreshed, SDK package names corrected to `android-37.2` (`android-37` does not exist), Android TV emulator image set to API 36, the newest published one.
+- **NextLib source notice** in the app and release documents now points to the shipped revision, 1.11.1-0.19.0 (`539411ccb4740251252a2cc8896c6579d0c43c3d`).
+
+## 2.3.0 — 27 November 2026
+
+versionCode 21 / versionName 2.3.0. `update.json` stays `enabled: false` until a signed APK is published.
+
+### New: swipe gestures for volume and brightness (phones and tablets)
+- **Right half of the player: swipe up/down changes media volume. Left half: swipe up/down changes screen brightness**, like professional players. A full screen-height swipe covers 0-100%. A vertical indicator (icon, bar, percentage) shows on that side and fades out about 0.8 s after release.
+- Brightness is a per-window override (system setting untouched), starts from the current system brightness and never goes below 1%. Volume uses `STREAM_MUSIC` without showing the system volume panel.
+- Swipes starting in the top/bottom 8% of the screen are ignored so they don't clash with the status bar and navigation gestures. Tap (toggle controls) and horizontal swipe (seek) behave as before.
+- Not enabled on Android TV (`televisionMode`), where the player stays D-pad driven. Code in `PlayerSwipeGestures.kt`.
+
+### Dependencies
+- Android Gradle Plugin 9.5.1 → 9.5.3, Gradle wrapper 9.9.1 → 9.9.3.
+- Compose BOM 2026.09.00 → 2026.11.01, Lifecycle 2.11.0 → 2.11.1, NextLib media3ext 1.11.1-0.18.0 → 1.11.1-0.19.0.
+- All other libraries were already on their newest stable release (pre-release lines such as Media3 1.12.0-rc01 and Kotlin 2.5.0-RC2 were left out).
+
 ## 2.2.9 — 18 November 2026
 
 versionCode 20 / versionName 2.2.9. `update.json` stays `enabled: false` until a signed APK is published.

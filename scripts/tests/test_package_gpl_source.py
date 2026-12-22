@@ -45,7 +45,7 @@ class PackageGplSourceTest(unittest.TestCase):
                 self.assertTrue(any(name.startswith("third-party/nextlib-") for name in names))
                 self.assertFalse(any("\\" in name or name.startswith("/") or ".." in Path(name).parts for name in names))
                 manifest = json.loads(archive.read("CORRESPONDING_SOURCE_MANIFEST.json"))
-                self.assertEqual("d774e7e6d65204d409dc679ab173c67030d4a7d4", manifest["nextlibCommit"])
+                self.assertEqual("539411ccb4740251252a2cc8896c6579d0c43c3d", manifest["nextlibCommit"])
             self.assertTrue(output.with_suffix(".zip.sha256").is_file())
 
     def test_packager_fails_closed_on_secret_file(self) -> None:

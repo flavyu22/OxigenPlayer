@@ -30,3 +30,14 @@ internal fun calculateSeekTarget(
     val backwards = -deltaMs
     return if (backwards >= start) 0L else start - backwards
 }
+
+/**
+ * D-pad arrows pan a zoomed picture only while no player control is on screen. With controls
+ * visible the arrows must reach focus navigation, otherwise a TV viewer cannot leave the current
+ * button, nor reach the settings that would turn the zoom off again.
+ */
+internal fun dpadPansZoomedVideo(
+    videoZoom: Float,
+    hasMedia: Boolean,
+    controlsVisible: Boolean,
+): Boolean = videoZoom > 1f && hasMedia && !controlsVisible

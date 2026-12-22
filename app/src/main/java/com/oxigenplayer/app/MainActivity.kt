@@ -1045,8 +1045,13 @@ fun VideoPlayerScreen(
 
     // Dialogs on TV are interaction-heavy; while one is open the position ticker behind it
     // is invisible work. Keep PiP and A-B loop enforcement active through dialogs.
+    // External subtitles are timed by this ticker, so it also has to run while they are on
+    // screen behind a dialog; otherwise the current line freezes until the dialog closes.
+    val externalSubtitlesShown = subtitleState.useExternal && subtitleState.isVisible && !lowRamMode &&
+        vm.subtitleEngine.getAllSubtitles().isNotEmpty()
     val shouldPollPosition = (lifecycleStarted &&
-        (!isOtherUiVisible || uiState.abRepeat.phase == AbRepeatPhase.LOOPING)) || uiState.isPipMode
+        (!isOtherUiVisible || externalSubtitlesShown ||
+            uiState.abRepeat.phase == AbRepeatPhase.LOOPING)) || uiState.isPipMode
     LaunchedEffect(currentPlayer, shouldPollPosition) {
         val p = currentPlayer ?: return@LaunchedEffect
         if (!shouldPollPosition) return@LaunchedEffect
@@ -1175,6 +1180,9 @@ fun VideoPlayerScreen(
         }
     }
 
+    // The handler below is remembered across title changes; reading the callback through state
+    // keeps a D-pad pan from being saved under the previously opened title.
+    val latestOnPanChange by rememberUpdatedState(onPanChange)
     val keyHandler = remember(currentPlayer, vm, openMediaBrowser, showDiagnostics) {
         { event: androidx.compose.ui.input.key.KeyEvent ->
             if (event.type == KeyEventType.KeyDown) {
@@ -1197,8 +1205,7 @@ fun VideoPlayerScreen(
                             videoZoom = videoZoom,
                             videoPanX = videoPanX,
                             videoPanY = videoPanY,
-                            onPanChange = onPanChange,
-                            currentVideoUri = currentVideoUri,
+                            onPanChange = { x, y -> latestOnPanChange(x, y) },
                         )
                     } else false
                 }
@@ -1229,6 +1236,8 @@ fun VideoPlayerScreen(
         }
     }
 
+    val swipeAdjustState = rememberSwipeAdjustState()
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1251,6 +1260,8 @@ fun VideoPlayerScreen(
                         .pointerInput(Unit) {
                             detectTapGestures(onTap = { vm.toggleControls() })
                         }
+                        // Vertical swipe: right half = volume, left half = brightness.
+                        .volumeBrightnessSwipe(context, swipeAdjustState)
                         .pointerInput(Unit) {
                             detectHorizontalDragGestures(
                                 onDragEnd = { vm.onSeekFinished() },
@@ -1283,8 +1294,11 @@ fun VideoPlayerScreen(
                     )
                     this.scaleX = scaleX * videoZoom
                     this.scaleY = scaleY * videoZoom
-                    this.translationX = videoPanX * size.width
-                    this.translationY = videoPanY * size.height
+                    // Pan only means something for a zoomed picture; a leftover value must not
+                    // shift the frame once the zoom is back to 1x.
+                    val panActive = videoZoom > 1f
+                    this.translationX = if (panActive) videoPanX * size.width else 0f
+                    this.translationY = if (panActive) videoPanY * size.height else 0f
                 }
                 .onGloballyPositioned { coordinates ->
                     val bounds = coordinates.boundsInWindow()
@@ -1847,6 +1861,18 @@ fun VideoPlayerScreen(
             } else null
         }
 
+        if (!televisionMode && !uiState.isPipMode) {
+            SwipeAdjustIndicator(
+                state = swipeAdjustState,
+                modifier = Modifier
+                    .align(
+                        if (swipeAdjustState.kind == SwipeAdjustKind.BRIGHTNESS) Alignment.CenterStart
+                        else Alignment.CenterEnd
+                    )
+                    .padding(horizontal = 32.dp),
+            )
+        }
+
         PlayerDialogsOverlay(
             state = dialogState,
             actions = dialogActions,
@@ -1870,7 +1896,6 @@ private fun handleGlobalKeyEvent(
     videoPanX: Float,
     videoPanY: Float,
     onPanChange: (Float, Float) -> Unit,
-    currentVideoUri: Uri?,
 ): Boolean {
     // Holding a transport/menu key must not repeatedly toggle playback or open dialogs.
     // Direction and seek repeats remain available for fast remote scrubbing.
@@ -1886,6 +1911,7 @@ private fun handleGlobalKeyEvent(
             uiState.showOnlyBottomBar || uiState.showOnlyPlayButton
     val lockedMode = uiState.lockedMode
     val isIdle = !uiState.hasMedia
+    val dpadPans = dpadPansZoomedVideo(videoZoom, uiState.hasMedia, isAnyVisible)
 
     return when (keyCode) {
         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
@@ -1907,7 +1933,7 @@ private fun handleGlobalKeyEvent(
             }
         }
         KeyEvent.KEYCODE_DPAD_LEFT -> {
-            if (videoZoom > 1f) {
+            if (dpadPans) {
                 // D-pad pans the zoomed frame instead of seeking.
                 onPanChange((videoPanX - PAN_STEP).coerceIn(-1f, 1f), videoPanY)
                 true
@@ -1918,7 +1944,7 @@ private fun handleGlobalKeyEvent(
             } else false
         }
         KeyEvent.KEYCODE_DPAD_RIGHT -> {
-            if (videoZoom > 1f) {
+            if (dpadPans) {
                 onPanChange((videoPanX + PAN_STEP).coerceIn(-1f, 1f), videoPanY)
                 true
             } else if (isIdle || !uiState.isSeekable) false
@@ -1934,7 +1960,7 @@ private fun handleGlobalKeyEvent(
             if (!uiState.isSeekable) false else { vm.onSeekEvent(TV_REMOTE_SEEK_STEP_MS); true }
         }
         KeyEvent.KEYCODE_DPAD_UP -> {
-            if (videoZoom > 1f) {
+            if (dpadPans) {
                 onPanChange(videoPanX, (videoPanY - PAN_STEP).coerceIn(-1f, 1f))
                 true
             } else if (isIdle) {
@@ -1950,7 +1976,7 @@ private fun handleGlobalKeyEvent(
             }
         }
         KeyEvent.KEYCODE_DPAD_DOWN -> {
-            if (videoZoom > 1f) {
+            if (dpadPans) {
                 onPanChange(videoPanX, (videoPanY + PAN_STEP).coerceIn(-1f, 1f))
                 true
             } else if (isIdle) {

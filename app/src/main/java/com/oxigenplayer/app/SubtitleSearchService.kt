@@ -241,6 +241,68 @@ internal fun isTrustedHttpsUrl(url: String, trustedDomains: Set<String>): Boolea
 }
 
 /**
+ * The release year in a search text: the last year that has some title before it. Earlier numbers
+ * belong to the title itself ("1917 2019", "Blade Runner 2049 2017", "2012").
+ */
+private fun releaseYearMatch(query: String): MatchResult? = YEAR_REGEX.findAll(query)
+    .lastOrNull { match -> query.substring(0, match.range.first).any(Char::isLetterOrDigit) }
+
+internal fun releaseYearInQuery(query: String): String? = releaseYearMatch(query)?.value
+
+private fun normalizeForMatch(text: String): String {
+    val withoutYear = text.replace(YEAR_REGEX, " ")
+    val withoutMarks = Normalizer.normalize(withoutYear, Normalizer.Form.NFKD)
+        .replace(COMBINING_MARKS_REGEX, "")
+    return normalizeUnicodeWords(withoutMarks)
+}
+
+private fun normalizeUnicodeWords(value: String): String = Normalizer
+    .normalize(value, Normalizer.Form.NFKC)
+    .lowercase(Locale.ROOT)
+    .replace(NON_WORD_REGEX, " ")
+    .replace(WHITESPACE_REGEX, " ")
+    .trim()
+
+/** Merges duplicates, drops unrelated titles and puts the best matches for [query] first. */
+internal fun rankSubtitleResults(
+    query: String,
+    results: List<SubtitleSearchResult>,
+): List<SubtitleSearchResult> {
+    val targetNorm = normalizeForMatch(query)
+    val targetWords = targetNorm.split(" ").filter { it.length > 2 }
+    val requestedYear = releaseYearInQuery(query)
+    return results
+        // The same subtitle is often found both by title and by IMDb id. Keep the IMDb match.
+        .sortedByDescending { it.matchedByImdb }
+        .distinctBy { "${it.source}_${it.id}_${it.fileName}" }
+        .filter { result ->
+            if (result.matchedByImdb || targetNorm.isEmpty()) return@filter true
+            val resultNorm = normalizeForMatch(result.movieName.ifBlank { result.fileName })
+            if (resultNorm.isEmpty()) return@filter false
+            if (targetWords.isEmpty()) {
+                resultNorm.contains(targetNorm) || targetNorm.contains(resultNorm)
+            } else {
+                val matchCount = targetWords.count(resultNorm::contains)
+                val matchRatio = matchCount.toFloat() / targetWords.size
+                matchRatio >= 0.6f || resultNorm.contains(targetNorm) || targetNorm.contains(resultNorm)
+            }
+        }
+        .sortedWith(
+            compareByDescending<SubtitleSearchResult> { it.matchedByImdb }
+                .thenBy { result ->
+                    when {
+                        requestedYear == null || result.year == requestedYear -> 0
+                        result.year.isBlank() -> 1
+                        else -> 2
+                    }
+                }
+                .thenByDescending { it.year.toIntOrNull() ?: 0 }
+                .thenBy { it.language != "RO" }
+                .thenBy { it.fileName.lowercase(Locale.ROOT) },
+        )
+}
+
+/**
  * Service for searching and downloading subtitles from multiple online sources.
  * Optimized with OkHttp for resilience against connection issues (timeouts, Cloudflare).
  */
@@ -333,31 +395,7 @@ class SubtitleSearchService(providerConfig: SubtitleProviderConfig = SubtitlePro
         val combined = mutableListOf<SubtitleSearchResult>()
         allResults.forEach { combined.addAll(it.subtitles) }
 
-        val targetNorm = normalizeForMatch(normalizedQuery)
-        val targetWords = targetNorm.split(" ").filter { it.length > 2 }
-        val finalList = combined
-            .distinctBy { "${it.source}_${it.id}_${it.fileName}" }
-            .filter { result ->
-                if (result.matchedByImdb || targetNorm.isEmpty()) return@filter true
-                val resultNorm = normalizeForMatch(result.movieName.ifBlank { result.fileName })
-                if (resultNorm.isEmpty()) return@filter false
-                if (targetWords.isEmpty()) {
-                    resultNorm.contains(targetNorm) || targetNorm.contains(resultNorm)
-                } else {
-                    val resultWords = resultNorm.split(" ").toSet()
-                    val matchCount = targetWords.count { word ->
-                        word in resultWords || resultNorm.contains(word)
-                    }
-                    val matchRatio = matchCount.toFloat() / targetWords.size
-                    matchRatio >= 0.6f || resultNorm.contains(targetNorm) || targetNorm.contains(resultNorm)
-                }
-            }
-            .sortedWith(
-                compareByDescending<SubtitleSearchResult> { it.matchedByImdb }
-                    .thenByDescending { it.year.toIntOrNull() ?: 0 }
-                    .thenBy { it.language != "RO" }
-                    .thenBy { it.fileName.lowercase(Locale.ROOT) }
-            )
+        val finalList = rankSubtitleResults(normalizedQuery, combined)
 
         val allFailures = allResults.flatMap { it.failures }.distinct()
         val allErrors = allResults.mapNotNull { it.errorMessage }.distinct()
@@ -1012,28 +1050,14 @@ class SubtitleSearchService(providerConfig: SubtitleProviderConfig = SubtitlePro
         )
     ).take(MAX_CLEAN_QUERY_CHARS)
 
-    private fun normalizeForMatch(text: String): String {
-        val withoutYear = text.replace(YEAR_REGEX, " ")
-        val withoutMarks = Normalizer.normalize(withoutYear, Normalizer.Form.NFKD)
-            .replace(COMBINING_MARKS_REGEX, "")
-        return normalizeUnicodeWords(withoutMarks)
-    }
-
-    private fun normalizeUnicodeWords(value: String): String = Normalizer
-        .normalize(value, Normalizer.Form.NFKC)
-        .lowercase(Locale.ROOT)
-        .replace(NON_WORD_REGEX, " ")
-        .replace(WHITESPACE_REGEX, " ")
-        .trim()
-
     private fun extractImdbId(query: String): String? = IMDB_ID_IN_TEXT_REGEX.find(query.trim())?.value
 
     private suspend fun resolveImdbId(query: String): String? = withContext(Dispatchers.IO) {
         if (TMDB_API_KEY.isBlank()) return@withContext null
         try {
-            val yearMatch = YEAR_REGEX.find(query)
+            val yearMatch = releaseYearMatch(query)
             val year = yearMatch?.value
-            val cleanTitle = cleanQuery(query.replace(yearMatch?.value ?: "", ""))
+            val cleanTitle = cleanQuery(yearMatch?.let { query.removeRange(it.range) } ?: query)
             if (cleanTitle.isEmpty()) return@withContext null
             val encoded = java.net.URLEncoder.encode(cleanTitle, "UTF-8")
             val searchUrl = "https://api.themoviedb.org/3/search/movie?api_key=$TMDB_API_KEY&query=$encoded${if (year != null) "&year=$year" else ""}"

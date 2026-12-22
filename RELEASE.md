@@ -49,9 +49,9 @@ immutable GitHub Release path. Generate metadata from the exact artifact:
 ```text
 python3 scripts/generate-update-metadata.py \
   app/build/outputs/apk/release/app-release.apk \
-  --version-code 20 \
-  --version-name 2.2.9 \
-  --download-url https://github.com/flavyu22/OxigenPlayer/releases/download/v2.2.9/OxigenPlayer-v2.2.9.apk
+  --version-code 22 \
+  --version-name 2.3.1 \
+  --download-url https://github.com/flavyu22/OxigenPlayer/releases/download/v2.3.1/OxigenPlayer-v2.3.1.apk
 ```
 
 Do not hand-edit size or hash values.
@@ -63,8 +63,8 @@ source and required notices. Create a portable archive with:
 
 ```text
 python3 scripts/package-gpl-source.py \
-  --version 2.2.9 \
-  --nextlib-source /trusted/path/nextlib-d774e7e6d65204d409dc679ab173c67030d4a7d4.zip
+  --version 2.3.1 \
+  --nextlib-source /trusted/path/nextlib-539411ccb4740251252a2cc8896c6579d0c43c3d.zip
 ```
 
 Review [CODECS_AND_AI.md](CODECS_AND_AI.md),
